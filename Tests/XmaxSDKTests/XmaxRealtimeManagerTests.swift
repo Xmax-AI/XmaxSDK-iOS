@@ -1524,6 +1524,51 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         }
     }
 
+    func testResultStreamRepublishResumesAudioAndVideoInTheSameTask() async throws {
+        let components = makeComponents()
+        let manager = components.manager
+        let rtc = components.rtcManager
+        let local = try await manager.createLocalCameraStream()
+        let bot = RemoteStream(roomID: "room-id", userID: "bot-user")
+        let startup = Task {
+            try await manager.startGeneration(localStream: local, context: RealtimeContext(prompt: "test"))
+        }
+        await waitForEvent("start", rtcManager: rtc)
+        rtc.emitRemoteVideoAvailable(stream: bot)
+        await waitForRemoteFrameListener(rtcManager: rtc)
+        try rtc.emitRemoteVideoFrame()
+        _ = try await startup.value
+        let initialState = await manager.currentState
+
+        let recoveredVideo = expectation(description: "Recovered video frame")
+        let recoveredAudio = expectation(description: "Recovered audio frame")
+        try await manager.setRemoteMediaFrameListener { frame in
+            switch frame.content {
+            case .video: recoveredVideo.fulfill()
+            case .audio: recoveredAudio.fulfill()
+            }
+        }
+        rtc.emitRemoteVideoPublished(userID: bot.userID, published: false)
+        XCTAssertNil(rtc.remoteVideoFrameListener)
+        rtc.emitRemoteVideoPublished(userID: bot.userID, published: true)
+        try rtc.emitRemoteVideoFrame(presentationTimeStamp: CMTime(value: 1_000, timescale: 1_000))
+        rtc.emitRemoteAudioFrame(audioPacket(1_010))
+        await fulfillment(of: [recoveredVideo, recoveredAudio], timeout: 2)
+
+        let audioSubscriptions = rtc.calls.filter {
+            if case .subscribeRemoteAudio = $0 { return true }
+            return false
+        }
+        XCTAssertEqual(audioSubscriptions, [
+            .subscribeRemoteAudio(userID: bot.userID, subscribe: true),
+            .subscribeRemoteAudio(userID: bot.userID, subscribe: false),
+            .subscribeRemoteAudio(userID: bot.userID, subscribe: true)
+        ])
+        let recoveredState = await manager.currentState
+        XCTAssertEqual(recoveredState, initialState)
+        await manager.close()
+    }
+
     func testStopGenerationKeepsEachInputAndRestartsInTheSameRoom() async throws {
         for source in RealtimeMediaSource.allCases {
             let components = makeComponents()

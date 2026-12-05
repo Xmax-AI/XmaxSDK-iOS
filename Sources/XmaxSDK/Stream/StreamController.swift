@@ -408,7 +408,7 @@ final class StreamController: StreamControlling, RtcEventListener,
         }
     }
 
-    /// Subscribes to generated audio after remote video is ready.
+    /// Subscribes to generated audio after remote video is ready and keeps it enabled for the task.
     ///
     /// - Throws: An error if the result stream is unconfirmed or RTC volume or subscription fails.
     func activateRemoteAudio() throws {
@@ -427,6 +427,9 @@ final class StreamController: StreamControlling, RtcEventListener,
             }
 
             try subscribeRemoteAudio(userID: remoteStream.userID)
+            stateLock.withLock {
+                state.generationTask?.remoteAudioActivated = true
+            }
         }
     }
 
@@ -1044,52 +1047,64 @@ private extension StreamController {
         }
     }
 
-    /// Binds a published result stream and completes confirmation.
+    /// Binds a published result stream and restores audio already activated for the task.
+    /// The caller holds the operation lock across binding and subscription changes.
     ///
     /// - Parameter stream: The remote result stream to confirm.
     @MainActor
     func confirmRemoteStream(
         _ stream: RemoteStream
     ) {
-        let waiter = operationLock.withLock { () -> GenerationWaiter? in
-            stateLock.withLock {
-                guard state.generationTask != nil,
-                    let waiter = state.generationWaiter,
-                    waiter.signalSent,
-                    !waiter.confirmationPending,
-                    state.subscribedRemoteUserIDs.contains(stream.userID),
-                    stream.roomID == state.roomID,
-                    state.botName.isEmpty || stream.userID == state.botName
-                else {
-                    return nil
-                }
-
-                waiter.confirmationPending = true
-                return waiter
+        let binding: (task: GenerationTask, waiter: GenerationWaiter?, needsBinding: Bool)? = stateLock.withLock {
+            guard let task = state.generationTask,
+                state.subscribedRemoteUserIDs.contains(stream.userID),
+                stream.roomID == state.roomID,
+                state.botName.isEmpty || stream.userID == state.botName
+            else {
+                return nil
             }
+
+            let waiter = state.generationWaiter
+            if let waiter {
+                guard waiter.signalSent, !waiter.confirmationPending else { return nil }
+                waiter.confirmationPending = true
+            } else {
+                guard task.resultUserID == stream.userID else { return nil }
+            }
+
+            return (task, waiter, state.activeRemoteStream != stream)
         }
-        guard let waiter else {
+        guard let binding else {
             return
         }
 
         do {
-            try remoteStreamListener(stream)
-            stateLock.withLock {
-                if state.generationTask?.id == waiter.taskID {
+            if binding.needsBinding {
+                try remoteStreamListener(stream)
+                let stillCurrent = stateLock.withLock {
+                    guard state.generationTask?.id == binding.task.id else { return false }
                     state.activeRemoteStream = stream
                     state.generationTask?.resultUserID = stream.userID
-                    qualityController.setDownlinkVideoStatisticsUser(stream.userID)
+                    return true
                 }
+                guard stillCurrent else { return }
+                qualityController.setDownlinkVideoStatisticsUser(stream.userID)
+            }
+
+            if binding.task.remoteAudioActivated {
+                try subscribeRemoteAudio(userID: stream.userID)
+            }
+            if let waiter = binding.waiter {
+                resolveGenerationStart(taskID: waiter.taskID)
             }
         } catch {
-            rejectGenerationStart(
-                taskID: waiter.taskID,
-                error: XmaxError.from(error)
-            )
-            return
+            let error = XmaxError.from(error)
+            if let waiter = binding.waiter {
+                rejectGenerationStart(taskID: waiter.taskID, error: error)
+            } else {
+                errorListener(error)
+            }
         }
-
-        resolveGenerationStart(taskID: waiter.taskID)
     }
 }
 
@@ -1149,6 +1164,9 @@ private extension StreamController {
 
         /// The RTC user that published this task's result video.
         var resultUserID: String?
+
+        /// Whether audio should resume when this task's result stream is published again.
+        var remoteAudioActivated = false
     }
 
     /// A result stream waiter with timeout and asynchronous notification.

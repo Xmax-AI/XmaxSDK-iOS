@@ -331,6 +331,53 @@ final class StreamControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testResultStreamRepublishRestoresVideoAndPreviouslyActivatedAudio() async throws {
+        let rtcManager = RtcManagingStub()
+        let stream = RemoteStream(roomID: "room-id", userID: "bot-user")
+        var bindings: [RemoteStream?] = []
+        let controller = StreamController(
+            rtcManager: rtcManager,
+            remoteStreamListener: { bindings.append($0) }
+        )
+        let confirmation = try await startGeneration(controller, taskID: "task-id")
+        rtcManager.emitRemoteVideoPublished(userID: stream.userID, published: true)
+        try await confirmation.value
+
+        rtcManager.emitRemoteVideoPublished(userID: stream.userID, published: false)
+        rtcManager.emitRemoteVideoPublished(userID: stream.userID, published: true)
+
+        XCTAssertEqual(bindings, [stream, nil, stream])
+        XCTAssertFalse(rtcManager.calls.contains(.subscribeRemoteAudio(userID: stream.userID, subscribe: true)))
+
+        try controller.activateRemoteAudio()
+        rtcManager.emitRemoteVideoPublished(userID: stream.userID, published: false)
+        try controller.setRemoteAudioVolume(0.6)
+        let callsBeforeRecovery = rtcManager.calls.count
+        rtcManager.emitRemoteVideoPublished(userID: stream.userID, published: true)
+        rtcManager.emitRemoteVideoPublished(userID: stream.userID, published: true)
+
+        let recoveryCalls = rtcManager.calls.dropFirst(callsBeforeRecovery).filter {
+            switch $0 {
+            case .subscribeRemoteVideo, .setRemoteAudioVolume, .subscribeRemoteAudio: return true
+            default: return false
+            }
+        }
+        XCTAssertEqual(recoveryCalls, [
+            .subscribeRemoteVideo(userID: stream.userID, subscribe: true),
+            .setRemoteAudioVolume(60, userID: stream.userID),
+            .subscribeRemoteAudio(userID: stream.userID, subscribe: true)
+        ])
+        XCTAssertEqual(bindings, [stream, nil, stream, nil, stream])
+        XCTAssertTrue(controller.hasGenerationTask)
+
+        _ = await controller.stopStreamGeneration(taskID: "task-id")
+        rtcManager.emitRemoteVideoPublished(userID: stream.userID, published: false)
+        rtcManager.emitRemoteVideoPublished(userID: stream.userID, published: true)
+        XCTAssertEqual(bindings, [stream, nil, stream, nil, stream, nil])
+        await controller.disconnect()
+    }
+
+    @MainActor
     func testRemoteAudioVolumeIsAppliedBeforeSubscription() async throws {
         let rtcManager = RtcManagingStub()
         let controller = StreamController(
