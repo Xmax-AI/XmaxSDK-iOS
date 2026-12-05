@@ -56,14 +56,31 @@ enum RealtimePreferences {
         selectedModel.defaultCameraVideoFormat
     }
 
-    /// 将摄像头规格显示为最简宽高比。
-    static func cameraAspectRatioLabel(for format: RealtimeVideoFormat) -> String {
+    /// 将模型的摄像头规格映射为对应的宽高比。
+    static func cameraRatio(for format: RealtimeVideoFormat) -> RealtimeCameraRatio? {
+        guard format.width > 0, format.height > 0 else { return nil }
         var divisor = format.width
         var remainder = format.height
         while remainder != 0 {
             (divisor, remainder) = (remainder, divisor % remainder)
         }
-        divisor = max(divisor, 1)
-        return "\(format.width / divisor):\(format.height / divisor)"
+        return switch (format.width / divisor, format.height / divisor) {
+        case (16, 9), (20, 11): .ratio16x9
+        case (9, 16), (11, 20): .ratio9x16
+        case (1, 1): .ratio1x1
+        case (3, 4): .ratio3x4
+        case (4, 3): .ratio4x3
+        default: nil
+        }
+    }
+
+    static func cameraAspectRatioLabel(for ratio: RealtimeCameraRatio) -> String {
+        switch ratio {
+        case .ratio16x9: "16:9"
+        case .ratio9x16: "9:16"
+        case .ratio1x1: "1:1"
+        case .ratio3x4: "3:4"
+        case .ratio4x3: "4:3"
+        }
     }
 }

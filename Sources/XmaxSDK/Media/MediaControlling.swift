@@ -102,7 +102,7 @@ protocol MediaControlling: Actor, InteractionControlling {
     /// - Throws: An error if the source is not a camera, an operation conflicts, or configuration
     ///   fails.
     func updateCameraFormat(
-        _ videoFormat: RealtimeVideoFormat
+        videoFormat: RealtimeVideoFormat
     ) async throws
 
     /// Creates a local image stream from encoded data.

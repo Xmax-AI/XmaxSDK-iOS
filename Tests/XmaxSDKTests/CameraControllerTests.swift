@@ -44,34 +44,55 @@ final class CameraControllerTests: XCTestCase {
         await controller.stopLocalCameraStream()
     }
 
-    func testUpdatingFormatPreservesTrackAndAppliesCaptureFrameRate() async throws {
-        let capture = CameraCaptureManagingStub()
+    func testUpdatingFormatWaitsForFirstFrameAndRetainsTheTrack() async throws {
+        let waiting = expectation(description: "Replacement camera starts")
+        let (firstFrame, captured) = AsyncStream<Void>.makeStream()
+        defer { captured.finish() }
+        let capture = CameraCaptureManagingStub(startHandler: { format in
+            guard format.width == 1920 else { return }
+            waiting.fulfill()
+            var iterator = firstFrame.makeAsyncIterator()
+            guard await iterator.next() != nil else { throw CancellationError() }
+        })
         let controller = CameraController(
             rtcManager: RtcManagingStub(), permissionManager: PermissionManagingStub(),
             mediaService: MediaService(model: .x2_1), captureManager: capture
         )
         let stream = try await controller.createLocalCameraStream(
             videoFormat: RealtimeModel.x2_1.defaultCameraVideoFormat,
-            configuration: .init(camera: .position(.back))
+            configuration: .init(camera: .position(.back), rotation: .rotation90, mirror: true)
         )
         try await controller.updateOrientation(.portrait)
         let format = RealtimeVideoFormat(
             width: 1920, height: 1080, fps: 24,
             minimumBitrate: 1500, maximumBitrate: 3000, encoderPreference: .maintainFramerate
         )
-        try await controller.updateVideoFormat(format)
+        let track = try XCTUnwrap(stream.videoTrack)
+        let update = Task { try await controller.updateVideoFormat(format) }
+        await fulfillment(of: [waiting], timeout: 2)
+        XCTAssertEqual(track.videoFormat, RealtimeModel.x2_1.defaultCameraVideoFormat)
+        try capture.emitFrame(Self.testFrame())
+        captured.yield(())
+        try await update.value
 
-        XCTAssertTrue(stream.videoTrack === controller.currentTrack)
-        XCTAssertEqual(stream.videoTrack?.videoFormat, format)
-        XCTAssertEqual(stream.videoTrack?.position, .back)
-        XCTAssertEqual(capture.calls.last, .updateFormat(
-            try VideoFormat(width: 1920, height: 1080, pixelFormat: .nv12), 24
-        ))
+        XCTAssertTrue(track === controller.currentTrack)
+        XCTAssertEqual(track.videoFormat, format)
+        XCTAssertEqual(track.position, .back)
+        XCTAssertEqual(capture.options?.rotation, .rotation90)
+        XCTAssertEqual(capture.options?.mirrored, true)
+        XCTAssertEqual(Array(capture.calls.suffix(2)), [
+            .stop,
+            .start(try VideoFormat(width: 1920, height: 1080, pixelFormat: .nv12), 24, .back)
+        ])
+        let calls = capture.calls
+        try await controller.updateVideoFormat(format)
+        XCTAssertEqual(capture.calls, calls)
+
         try await controller.updateOrientation(.portrait)
-        XCTAssertEqual(stream.videoTrack?.videoFormat, format)
+        XCTAssertEqual(track.videoFormat, format)
         try await controller.updateOrientation(.landscapeLeft)
-        XCTAssertEqual(stream.videoTrack?.videoFormat, format.resized(width: 1080, height: 1920))
-        XCTAssertFalse(capture.calls.contains(.stop))
+        XCTAssertEqual(track.videoFormat, format.resized(width: 1080, height: 1920))
+        XCTAssertEqual(capture.calls.filter { $0 == .stop }.count, 1)
         await controller.stopLocalCameraStream()
     }
 
@@ -138,8 +159,11 @@ final class CameraControllerTests: XCTestCase {
         await controller.stopLocalCameraStream()
     }
 
-    func testFailedCaptureUpdatePreservesTrackFormat() async throws {
-        let capture = CameraCaptureManagingStub(updateError: XmaxError(code: .mediaError, message: "Update failed"))
+    func testFailedCaptureUpdateRestoresPreviousCaptureAndTrack() async throws {
+        let firstFrameError = XmaxError(code: .mediaError, message: "Timed out waiting for the first camera frame")
+        let capture = CameraCaptureManagingStub(startHandler: { format in
+            if format.width == 1920 { throw firstFrameError }
+        })
         let controller = CameraController(
             rtcManager: RtcManagingStub(), permissionManager: PermissionManagingStub(),
             mediaService: MediaService(model: .x2_1), captureManager: capture
@@ -153,11 +177,52 @@ final class CameraControllerTests: XCTestCase {
             try await controller.updateVideoFormat(RealtimeVideoFormat(width: 1920, height: 1080, fps: 30))
             XCTFail("Expected capture update to fail")
         } catch {
-            XCTAssertEqual((error as? XmaxError)?.code, .mediaError)
+            XCTAssertEqual(error as? XmaxError, firstFrameError)
         }
         XCTAssertTrue(stream.videoTrack === controller.currentTrack)
         XCTAssertEqual(stream.videoTrack?.videoFormat, original)
-        XCTAssertFalse(capture.calls.contains(.stop))
+        let portrait = try VideoFormat(width: 1080, height: 1920, pixelFormat: .nv12)
+        let landscape = try VideoFormat(width: 1920, height: 1080, pixelFormat: .nv12)
+        XCTAssertEqual(capture.calls, [
+            .start(portrait, 30, .front),
+            .stop,
+            .start(landscape, 30, .front),
+            .stop,
+            .start(portrait, 30, .front)
+        ])
+        await controller.stopLocalCameraStream()
+    }
+
+    func testCancellingFormatUpdateRestoresPreviousCapture() async throws {
+        let waiting = expectation(description: "Replacement waits for its first frame")
+        let (firstFrame, captured) = AsyncStream<Void>.makeStream()
+        defer { captured.finish() }
+        let capture = CameraCaptureManagingStub(startHandler: { format in
+            guard format.width == 1920 else { return }
+            waiting.fulfill()
+            var iterator = firstFrame.makeAsyncIterator()
+            guard await iterator.next() != nil else { throw CancellationError() }
+        })
+        let controller = CameraController(
+            rtcManager: RtcManagingStub(), permissionManager: PermissionManagingStub(),
+            mediaService: MediaService(model: .x2_1), captureManager: capture
+        )
+        let original = RealtimeModel.x2_1.defaultCameraVideoFormat
+        let stream = try await controller.createLocalCameraStream(videoFormat: original, configuration: .init())
+        let track = try XCTUnwrap(stream.videoTrack)
+        let update = Task { try await controller.updateVideoFormat(original.resized(width: 1920, height: 1080)) }
+        await fulfillment(of: [waiting], timeout: 2)
+        update.cancel()
+        do {
+            try await update.value
+            XCTFail("Expected the format update to be cancelled")
+        } catch is CancellationError {
+            XCTAssertTrue(track === controller.currentTrack)
+            XCTAssertEqual(track.videoFormat, original)
+            XCTAssertEqual(capture.calls.last, .start(
+                try VideoFormat(width: 1080, height: 1920, pixelFormat: .nv12), 30, .front
+            ))
+        }
         await controller.stopLocalCameraStream()
     }
 

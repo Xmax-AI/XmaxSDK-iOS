@@ -146,7 +146,7 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
     }
 
     /// The camera's resolved media format, or `nil` for other input sources.
-    var currentCameraVideoFormat: RealtimeVideoFormat? {
+    var currentCameraFormat: RealtimeVideoFormat? {
         get async {
             guard let track = await mediaController.currentTrack, track.cameraDevice != nil else {
                 return nil
@@ -409,7 +409,7 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
     /// - Throws: An error if the state or format is invalid, an operation conflicts, or device
     ///   configuration fails.
     func updateCameraFormat(
-        _ videoFormat: RealtimeVideoFormat
+        videoFormat: RealtimeVideoFormat
     ) async throws {
         try await updateCameraFormat { _ in
             videoFormat
@@ -418,15 +418,15 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
 
     /// Updates camera dimensions while preserving frame rate and encoding settings.
     ///
-    /// - Parameter ratio: The requested camera framing ratio.
+    /// - Parameter videoFormat: The requested camera framing ratio.
     ///
     /// - Throws: An error if the state or ratio is invalid, an operation conflicts, or capture
     ///   configuration fails.
     func updateCameraFormat(
-        _ ratio: RealtimeCameraRatio
+        videoFormat: RealtimeCameraRatio
     ) async throws {
         try await updateCameraFormat { [options] current in
-            let target = try options.model.resolveCameraFormat(ratio)
+            let target = try options.model.resolveCameraFormat(videoFormat)
             return current.resized(width: target.width, height: target.height)
         }
     }
@@ -446,7 +446,7 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
             )
 
             guard await lifecycleManager.currentState.connectionState == .ready,
-                let current = await currentCameraVideoFormat
+                let current = await currentCameraFormat
             else {
                 throw XmaxError(
                     code: .invalidConfiguration,
@@ -455,7 +455,7 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
             }
             try token.ensureCurrent()
 
-            try await mediaController.updateCameraFormat(resolve(current))
+            try await mediaController.updateCameraFormat(videoFormat: resolve(current))
             try token.ensureCurrent()
         }
     }

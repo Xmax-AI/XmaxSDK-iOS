@@ -17,14 +17,13 @@ final class CameraCaptureManagingStub: CameraCaptureManaging, @unchecked Sendabl
         case start(VideoFormat, Int, CameraPosition?)
         case switchCamera(CameraPosition?)
         case updateOrientation(CameraOrientation, VideoFormat)
-        case updateFormat(VideoFormat, Int)
         case stop
     }
 
     // 测试配置
     let startError: (any Error)?
     let switchError: (any Error)?
-    let updateError: (any Error)?
+    private let startHandler: (@Sendable (VideoFormat) async throws -> Void)?
     private let devices: [CameraDevice]
 
     struct CaptureOptions: Equatable {
@@ -43,7 +42,7 @@ final class CameraCaptureManagingStub: CameraCaptureManaging, @unchecked Sendabl
     init(
         startError: (any Error)? = nil,
         switchError: (any Error)? = nil,
-        updateError: (any Error)? = nil,
+        startHandler: (@Sendable (VideoFormat) async throws -> Void)? = nil,
         devices: [CameraDevice] = [
             CameraDevice(id: "front", name: "Front", position: .front, isExternal: false),
             CameraDevice(id: "back", name: "Back", position: .back, isExternal: false)
@@ -51,7 +50,7 @@ final class CameraCaptureManagingStub: CameraCaptureManaging, @unchecked Sendabl
     ) {
         self.startError = startError
         self.switchError = switchError
-        self.updateError = updateError
+        self.startHandler = startHandler
         self.devices = devices
     }
 
@@ -89,6 +88,7 @@ final class CameraCaptureManagingStub: CameraCaptureManaging, @unchecked Sendabl
             self.errorListener = errorListener
         }
         if let startError { throw startError }
+        try await startHandler?(videoFormat)
     }
 
     func switchCamera(to camera: CameraDevice, mirrored: Bool) async throws {
@@ -109,11 +109,6 @@ final class CameraCaptureManagingStub: CameraCaptureManaging, @unchecked Sendabl
 
     func updateOrientation(_ orientation: CameraOrientation, videoFormat: VideoFormat) async throws {
         lock.withLock { recordedCalls.append(.updateOrientation(orientation, videoFormat)) }
-    }
-
-    func updateFormat(_ videoFormat: VideoFormat, frameRate: Int) async throws {
-        lock.withLock { recordedCalls.append(.updateFormat(videoFormat, frameRate)) }
-        if let updateError { throw updateError }
     }
 
     var currentErrorListener: XmaxErrorListener? {

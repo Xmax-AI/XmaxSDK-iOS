@@ -57,18 +57,18 @@ final class RealtimeSessionController: ObservableObject {
         }
     }
 
-    var supportedCameraFormats: [RealtimeVideoFormat] {
-        realtimeManager.options.model.supportedVideoFormats
+    var supportedCameraRatios: [RealtimeCameraRatio] {
+        realtimeManager.options.model.supportedVideoFormats.compactMap(RealtimePreferences.cameraRatio(for:))
     }
 
-    func updateCameraFormat(_ format: RealtimeVideoFormat) {
+    func updateCameraRatio(_ ratio: RealtimeCameraRatio) {
         guard connectionState == .ready, !isCameraFormatUpdating else { return }
         isCameraFormatUpdating = true
         cameraFormatTask = Task { [weak self] in
             guard let self else { return }
             defer { isCameraFormatUpdating = false }
             do {
-                try await realtimeManager.updateCameraFormat(format)
+                try await realtimeManager.updateCameraFormat(videoFormat: ratio)
             } catch {
                 guard !Task.isCancelled else { return }
                 toastMessage = error.localizedDescription

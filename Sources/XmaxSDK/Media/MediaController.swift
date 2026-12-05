@@ -443,7 +443,7 @@ actor MediaController: MediaControlling {
     ///
     /// - Throws: An error if no camera exists, a media operation conflicts, or configuration fails.
     func updateCameraFormat(
-        _ videoFormat: RealtimeVideoFormat
+        videoFormat: RealtimeVideoFormat
     ) async throws {
         guard activeSource?.kind == .camera else {
             throw XmaxError(

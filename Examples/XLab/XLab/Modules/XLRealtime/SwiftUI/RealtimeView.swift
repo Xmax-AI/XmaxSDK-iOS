@@ -217,13 +217,13 @@ private extension RealtimeView {
                 )
 
                 Menu {
-                    ForEach(Array(realtimeSession.supportedCameraFormats.enumerated()), id: \.offset) { _, format in
+                    ForEach(realtimeSession.supportedCameraRatios, id: \.self) { ratio in
                         Button {
-                            realtimeSession.updateCameraFormat(format)
+                            realtimeSession.updateCameraRatio(ratio)
                         } label: {
-                            let current = realtimeSession.localVideoTrack?.videoFormat
-                            let title = RealtimePreferences.cameraAspectRatioLabel(for: format)
-                            if current?.width == format.width && current?.height == format.height {
+                            let current = realtimeSession.localVideoTrack?.videoFormat.flatMap(RealtimePreferences.cameraRatio(for:))
+                            let title = RealtimePreferences.cameraAspectRatioLabel(for: ratio)
+                            if current == ratio {
                                 Label(title, systemImage: "checkmark")
                             } else {
                                 Text(title)

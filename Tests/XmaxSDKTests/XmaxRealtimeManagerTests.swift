@@ -2382,7 +2382,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         }
         let stream = try await manager.createLocalCameraStream(videoFormat: initial)
         do {
-            try await manager.updateCameraFormat(.ratio16x9)
+            try await manager.updateCameraFormat(videoFormat: .ratio16x9)
             XCTFail("Expected update during preparation to fail")
         } catch {
             XCTAssertEqual((error as? XmaxError)?.code, .invalidConfiguration)
@@ -2395,20 +2395,26 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         await fulfillment(of: [ready], timeout: 2)
         await manager.setStateListener(nil)
 
-        try await manager.updateCameraFormat(.ratio16x9)
-        let current = await manager.currentCameraVideoFormat
+        try await manager.updateCameraFormat(videoFormat: .ratio16x9)
+        let current = await manager.currentCameraFormat
         XCTAssertEqual(current, updated)
         XCTAssertEqual(track.videoFormat, current)
         XCTAssertEqual(view.bounds, .zero)
 
+        let explicit = RealtimeVideoFormat(width: 1920, height: 1080, fps: 25)
+        try await manager.updateCameraFormat(videoFormat: explicit)
+        let explicitCurrent = await manager.currentCameraFormat
+        XCTAssertEqual(explicitCurrent, explicit)
+        XCTAssertEqual(track.videoFormat, explicit)
+
         _ = try await manager.connect(localStream: stream)
         do {
-            try await manager.updateCameraFormat(.ratio9x16)
+            try await manager.updateCameraFormat(videoFormat: .ratio9x16)
             XCTFail("Expected update while connected to fail")
         } catch {
             XCTAssertEqual((error as? XmaxError)?.code, .invalidConfiguration)
         }
-        XCTAssertEqual(track.videoFormat, current)
+        XCTAssertEqual(track.videoFormat, explicit)
         await manager.close()
     }
 
@@ -2490,7 +2496,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
                 let manager: any XmaxRealtimeManaging = components.manager
                 let stream = try await manager.createLocalCameraStream(videoFormat: ratio)
                 XCTAssertEqual(stream.videoTrack?.videoFormat, format)
-                let currentFormat = await manager.currentCameraVideoFormat
+                let currentFormat = await manager.currentCameraFormat
                 XCTAssertEqual(currentFormat, format)
                 await manager.close()
             }

@@ -28,11 +28,14 @@ public protocol XmaxRealtimeManaging: Sendable {
 
     /// The camera's resolved media format, or `nil` without a camera stream. Uplink quality changes
     /// do not affect it.
-    var currentCameraVideoFormat: RealtimeVideoFormat? {
+    var currentCameraFormat: RealtimeVideoFormat? {
         get async
     }
 
     /// Updates a ready, disconnected camera stream while preserving its track and view bindings.
+    ///
+    /// A changed format takes effect when capture produces its first frame. If startup fails,
+    /// the SDK attempts to restore the previous format before returning the error.
     ///
     /// - Parameter videoFormat: The new capture dimensions, frame rate, and encoding settings.
     ///   Dimensions must match a supported model format and the frame rate must be in `1...30` fps.
@@ -40,18 +43,21 @@ public protocol XmaxRealtimeManaging: Sendable {
     /// - Throws: An error if the state or format is invalid, another operation is active, or device
     ///   configuration fails.
     func updateCameraFormat(
-        _ videoFormat: RealtimeVideoFormat
+        videoFormat: RealtimeVideoFormat
     ) async throws
 
     /// Updates a ready, disconnected camera's framing ratio while preserving the track, frame rate,
     /// and encoding settings.
     ///
-    /// - Parameter ratio: The framing ratio used to select the model's output dimensions.
+    /// A changed ratio takes effect when capture produces its first frame. If startup fails,
+    /// the SDK attempts to restore the previous format before returning the error.
+    ///
+    /// - Parameter videoFormat: The framing ratio used to select the model's output dimensions.
     ///
     /// - Throws: An error if the state or ratio is invalid, another operation is active, or device
     ///   configuration fails.
     func updateCameraFormat(
-        _ ratio: RealtimeCameraRatio
+        videoFormat: RealtimeCameraRatio
     ) async throws
 
     /// The applied uplink level, or `nil` before connection completes or after disconnection

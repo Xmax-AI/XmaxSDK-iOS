@@ -29,6 +29,9 @@ final class CameraCaptureManager: NSObject, CameraCaptureManaging, @unchecked Se
     /// The active camera input, accessed only on `captureQueue`.
     private var input: AVCaptureDeviceInput?
 
+    /// The active capture, used to ignore queued errors from a capture that has been stopped.
+    private var captureID: UUID?
+
     /// The cropped and scaled frame format.
     private var videoFormat: VideoFormat?
 
@@ -98,6 +101,7 @@ final class CameraCaptureManager: NSObject, CameraCaptureManaging, @unchecked Se
         errorListener: @escaping XmaxErrorListener
     ) async throws {
         try Task.checkCancellation()
+        let captureID = UUID()
         let (frames, firstFrame) = AsyncThrowingStream<Void, any Error>.makeStream()
 
         try await withCheckedThrowingContinuation {
@@ -114,6 +118,7 @@ final class CameraCaptureManager: NSObject, CameraCaptureManaging, @unchecked Se
                         throw Self.cameraError("Camera capture format is invalid")
                     }
 
+                    self.captureID = captureID
                     self.videoFormat = videoFormat
                     self.frameRate = frameRate
                     self.orientation = orientation
@@ -161,7 +166,7 @@ final class CameraCaptureManager: NSObject, CameraCaptureManaging, @unchecked Se
 
                     session.commitConfiguration()
 
-                    observeSession()
+                    observeSession(captureID: captureID)
                     session.startRunning()
                     guard session.isRunning else {
                         throw Self.cameraError("Camera capture failed to start")
@@ -169,7 +174,9 @@ final class CameraCaptureManager: NSObject, CameraCaptureManaging, @unchecked Se
 
                     continuation.resume()
                 } catch {
-                    stopCapture()
+                    if self.captureID == captureID {
+                        stopCapture()
+                    }
                     continuation.resume(
                         throwing: error as? XmaxError
                             ?? Self.cameraError(error.localizedDescription)
@@ -192,7 +199,7 @@ final class CameraCaptureManager: NSObject, CameraCaptureManaging, @unchecked Se
                 try Task.checkCancellation()
             }
         } catch {
-            await stop()
+            await stopCapture(ownedBy: captureID)
             throw XmaxError.from(error)
         }
     }
@@ -255,75 +262,17 @@ final class CameraCaptureManager: NSObject, CameraCaptureManaging, @unchecked Se
         }
     }
 
-    /// Updates output dimensions and capture frame rate without replacing the session.
-    ///
-    /// - Parameters:
-    ///   - videoFormat: The new NV12 output dimensions.
-    ///   - frameRate: The frame rate, which must be supported by the device.
-    ///
-    /// - Throws: An error if capture is inactive, the format is unsupported, or configuration
-    ///   fails.
-    func updateFormat(
-        _ videoFormat: VideoFormat,
-        frameRate: Int
-    ) async throws {
-        try Task.checkCancellation()
-        try await withCheckedThrowingContinuation {
-            (continuation: CheckedContinuation<Void, any Error>) in
-            captureQueue.async { [self] in
-                do {
-                    guard self.videoFormat != nil, let device = input?.device else {
-                        throw Self.cameraError("Camera capture is not running")
-                    }
-                    guard frameRate > 0, frameRate <= Int(Int32.max),
-                        videoFormat.width > 0, videoFormat.height > 0,
-                        videoFormat.width.isMultiple(of: 2), videoFormat.height.isMultiple(of: 2),
-                        videoFormat.pixelFormat == .nv12
-                    else {
-                        throw Self.cameraError("Camera capture format is invalid")
-                    }
-
-                    if self.frameRate != frameRate {
-                        let selected = try selectFormat(
-                            device: device,
-                            frameRate: frameRate
-                        )
-                        try device.lockForConfiguration()
-                        defer {
-                            device.unlockForConfiguration()
-                        }
-
-                        session.beginConfiguration()
-                        device.activeFormat = selected
-                        let duration = CMTime(
-                            value: 1,
-                            timescale: Int32(frameRate)
-                        )
-                        device.activeVideoMinFrameDuration = duration
-                        device.activeVideoMaxFrameDuration = duration
-                        device.automaticallyAdjustsVideoHDREnabled = false
-                        device.isVideoHDREnabled = false
-                        session.commitConfiguration()
-                    }
-
-                    self.frameRate = frameRate
-                    self.videoFormat = videoFormat
-                    continuation.resume()
-                } catch {
-                    continuation.resume(
-                        throwing: error as? XmaxError
-                            ?? Self.cameraError(error.localizedDescription)
-                    )
-                }
-            }
-        }
-    }
-
     /// Stops capture and waits for pending frames before releasing the device.
     func stop() async {
+        await stopCapture(ownedBy: nil)
+    }
+
+    private func stopCapture(ownedBy captureID: UUID?) async {
         await withCheckedContinuation { continuation in
             captureQueue.async { [self] in
-                stopCapture()
+                if captureID == nil || self.captureID == captureID {
+                    stopCapture()
+                }
                 continuation.resume()
             }
         }
@@ -434,9 +383,7 @@ extension CameraCaptureManager: AVCaptureVideoDataOutputSampleBufferDelegate {
             firstFrame?.finish()
             firstFrame = nil
         } catch {
-            if let firstFrame {
-                firstFrame.finish(throwing: XmaxError.from(error))
-                self.firstFrame = nil
+            if failPendingStart(XmaxError.from(error)) {
                 return
             }
             guard !hasReportedFrameError else {
@@ -608,8 +555,7 @@ private extension CameraCaptureManager {
     }
 
     /// Observes capture failures and resumes after media service resets or interruptions.
-    func observeSession() {
-        let errorListener = errorListener
+    func observeSession(captureID: UUID) {
         observers.append(
             NotificationCenter.default.addObserver(
                 forName: AVCaptureSession.runtimeErrorNotification,
@@ -620,7 +566,7 @@ private extension CameraCaptureManager {
                 let message = error?.localizedDescription ?? "Camera capture failed"
 
                 self?.captureQueue.async { [weak self] in
-                    guard let self, videoFormat != nil else {
+                    guard let self, self.captureID == captureID else {
                         return
                     }
 
@@ -630,7 +576,7 @@ private extension CameraCaptureManager {
                             return
                         }
                     }
-                    errorListener?(Self.cameraError(message))
+                    reportSessionError(Self.cameraError(message))
                 }
             }
         )
@@ -642,21 +588,36 @@ private extension CameraCaptureManager {
                 queue: nil
             ) { [weak self] _ in
                 self?.captureQueue.async { [weak self] in
-                    guard let self, videoFormat != nil, !session.isRunning else {
+                    guard let self, self.captureID == captureID, !session.isRunning else {
                         return
                     }
 
                     session.startRunning()
                     if !session.isRunning {
-                        errorListener?(Self.cameraError("Camera capture failed to resume"))
+                        reportSessionError(Self.cameraError("Camera capture failed to resume"))
                     }
                 }
             }
         )
     }
 
+    /// Sends startup errors to the first-frame waiter so capture can be restored by the caller.
+    func reportSessionError(_ error: XmaxError) {
+        if !failPendingStart(error) {
+            errorListener?(error)
+        }
+    }
+
+    func failPendingStart(_ error: XmaxError) -> Bool {
+        guard let firstFrame else { return false }
+        frameListener = nil
+        firstFrame.finish(throwing: error)
+        return true
+    }
+
     /// Releases capture inputs, outputs, observers, and frame handlers.
     func stopCapture() {
+        captureID = nil
         firstFrame?.finish(throwing: CancellationError())
         firstFrame = nil
         frameListener = nil

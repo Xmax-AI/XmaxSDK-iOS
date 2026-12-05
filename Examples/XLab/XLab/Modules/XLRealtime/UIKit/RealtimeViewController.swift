@@ -1120,17 +1120,17 @@ final class RealtimeViewController: UIViewController, UIGestureRecognizerDelegat
 
     private func presentCameraFormatMenu(from sourceView: UIView) {
         guard localInput == nil, connectionState == .ready, cameraFormatTask == nil else { return }
-        let current = localMediaStream?.videoTrack?.videoFormat
+        let current = localMediaStream?.videoTrack?.videoFormat.flatMap(RealtimePreferences.cameraRatio(for:))
         let menu = UIAlertController(
             title: XLLocalization.text("realtime.camera.format"),
             message: nil,
             preferredStyle: .actionSheet
         )
-        for format in realtimeManager.options.model.supportedVideoFormats {
-            let selected = current?.width == format.width && current?.height == format.height
-            let title = RealtimePreferences.cameraAspectRatioLabel(for: format) + (selected ? " ✓" : "")
+        let ratios = realtimeManager.options.model.supportedVideoFormats.compactMap(RealtimePreferences.cameraRatio(for:))
+        for ratio in ratios {
+            let title = RealtimePreferences.cameraAspectRatioLabel(for: ratio) + (current == ratio ? " ✓" : "")
             menu.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
-                self?.updateCameraFormat(format)
+                self?.updateCameraRatio(ratio)
             })
         }
         menu.addAction(UIAlertAction(title: XLLocalization.text("common.cancel"), style: .cancel))
@@ -1139,7 +1139,7 @@ final class RealtimeViewController: UIViewController, UIGestureRecognizerDelegat
         present(menu, animated: true)
     }
 
-    private func updateCameraFormat(_ format: RealtimeVideoFormat) {
+    private func updateCameraRatio(_ ratio: RealtimeCameraRatio) {
         guard connectionState == .ready, cameraFormatTask == nil else { return }
         cameraActionBar.setCameraFormatEnabled(false)
         cameraFormatTask = Task { @MainActor [weak self] in
@@ -1149,7 +1149,7 @@ final class RealtimeViewController: UIViewController, UIGestureRecognizerDelegat
                 cameraActionBar.setCameraFormatEnabled(connectionState == .ready)
             }
             do {
-                try await realtimeManager.updateCameraFormat(format)
+                try await realtimeManager.updateCameraFormat(videoFormat: ratio)
                 previewView.updateVideoContentMode()
             } catch {
                 guard !Task.isCancelled else { return }

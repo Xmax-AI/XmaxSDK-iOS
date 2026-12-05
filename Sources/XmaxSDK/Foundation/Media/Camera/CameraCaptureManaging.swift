@@ -87,19 +87,6 @@ protocol CameraCaptureManaging: Sendable {
         mirrored: Bool
     ) async throws
 
-    /// Updates output dimensions and capture frame rate while retaining the camera and listeners.
-    ///
-    /// - Parameters:
-    ///   - videoFormat: The new NV12 output format.
-    ///   - frameRate: The capture frame rate to apply.
-    ///
-    /// - Throws: An error if capture is inactive, the format is unsupported, or configuration
-    ///   fails.
-    func updateFormat(
-        _ videoFormat: VideoFormat,
-        frameRate: Int
-    ) async throws
-
     /// Updates frame orientation and dimensions without changing capture frame rate.
     ///
     /// - Parameters:

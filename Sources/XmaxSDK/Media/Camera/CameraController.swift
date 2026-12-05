@@ -46,6 +46,9 @@ final class CameraController: CameraControlling, @unchecked Sendable {
     /// The active camera track.
     private var activeTrack: RealtimeVideoTrack?
 
+    /// Identifies callbacks from the current capture on the track.
+    private var captureID: UUID?
+
     /// The camera preview resources.
     private var preview: Preview?
 
@@ -57,6 +60,7 @@ final class CameraController: CameraControlling, @unchecked Sendable {
 
     private var microphone: RealtimeMicrophone = .disabled
     private var microphoneRoute: (deviceID: String, previousID: String?)?
+    private var rotation: RealtimeCameraRotation = .rotation0
     private var mirror: Bool?
     private var storedWarmupMs: Int64 = 0
 
@@ -191,43 +195,22 @@ final class CameraController: CameraControlling, @unchecked Sendable {
             try Task.checkCancellation()
             try rtcManager.useExternalVideoSource()
             let (preview, orientation) = await MainActor.run {
-                (makePreview(for: track), Self.currentInterfaceOrientation())
+                let orientation = Self.currentInterfaceOrientation()
+                appliedOrientation = orientation
+                return (makePreview(for: track), orientation)
             }
             stateLock.withLock {
                 activeTrack = track
                 self.preview = preview
                 microphone = configuration.microphone
+                rotation = configuration.rotation
                 mirror = configuration.mirror
                 storedWarmupMs = configuration.warmupMs
                 hasCapturedFrame = false
                 isPreviewAttached = false
             }
 
-            try await captureManager.start(
-                videoFormat: VideoFormat(
-                    width: resolvedFormat.width,
-                    height: resolvedFormat.height,
-                    pixelFormat: .nv12
-                ),
-                frameRate: resolvedFormat.fps,
-                camera: camera,
-                orientation: orientation,
-                rotation: configuration.rotation,
-                mirrored: configuration.mirror ?? (camera.position == .front),
-                frameListener: { [weak self] frame in
-                    try self?.handleFrame(
-                        frame,
-                        track: track,
-                        preview: preview
-                    )
-                },
-                errorListener: { [weak self] error in
-                    guard let self, currentTrack === track else {
-                        return
-                    }
-                    errorListener(error)
-                }
-            )
+            try await startCapture(for: track, videoFormat: resolvedFormat, orientation: orientation)
 
             try Task.checkCancellation()
             return RealtimeMediaStream(
@@ -311,10 +294,12 @@ final class CameraController: CameraControlling, @unchecked Sendable {
         let resources = stateLock.withLock {
             let resources = (activeTrack, preview)
             activeTrack = nil
+            captureID = nil
             preview = nil
             previewReadyHandler = nil
             microphone = .disabled
             microphoneRoute = nil
+            rotation = .rotation0
             mirror = nil
             storedWarmupMs = 0
             isMicrophoneCapturing = false
@@ -376,7 +361,7 @@ final class CameraController: CameraControlling, @unchecked Sendable {
         )
     }
 
-    /// Updates the camera format while retaining orientation, position, and track.
+    /// Updates the camera format and waits for its first frame on the existing track.
     ///
     /// - Parameter videoFormat: The supported dimensions, capture frame rate, and encoding
     ///   settings.
@@ -419,10 +404,7 @@ private extension CameraController {
             _ = try? await previous?.value
             try Task.checkCancellation()
             guard currentTrack === track, let current = track.videoFormat else {
-                throw XmaxError(
-                    code: .cancelled,
-                    message: "Camera stream is no longer active"
-                )
+                throw Self.inactiveTrackError
             }
 
             var requested = videoFormat ?? current
@@ -436,39 +418,28 @@ private extension CameraController {
             }
 
             let resolved = try resolveVideoFormat(requested)
-            let output = try VideoFormat(
-                width: resolved.width,
-                height: resolved.height,
-                pixelFormat: .nv12
+            guard let orientation else {
+                if resolved != current {
+                    try await replaceCapture(
+                        for: track,
+                        videoFormat: resolved,
+                        previousFormat: current,
+                        orientation: appliedOrientation ?? Self.currentInterfaceOrientation()
+                    )
+                }
+                return
+            }
+
+            try await captureManager.updateOrientation(
+                orientation,
+                videoFormat: VideoFormat(width: resolved.width, height: resolved.height, pixelFormat: .nv12)
             )
-
-            if let orientation {
-                try await captureManager.updateOrientation(
-                    orientation,
-                    videoFormat: output
-                )
-            } else if resolved != current {
-                try await captureManager.updateFormat(
-                    output,
-                    frameRate: resolved.fps
-                )
-            }
-
-            // Old-format callbacks have completed; update track metadata and queued preview frames together.
-            guard currentTrack === track else {
-                throw XmaxError(
-                    code: .cancelled,
-                    message: "Camera stream is no longer active"
-                )
-            }
-
-            stateLock.withLock {
+            try stateLock.withLock {
+                guard activeTrack === track else { throw Self.inactiveTrackError }
                 preview?.dispatcher.reset()
                 track.updateVideoFormat(resolved)
             }
-            if let orientation {
-                appliedOrientation = orientation
-            }
+            appliedOrientation = orientation
         }
 
         formatUpdateTask = task
@@ -477,6 +448,91 @@ private extension CameraController {
         } onCancel: {
             task.cancel()
         }
+    }
+
+    /// Reopens the same device and restores the previous capture if the new format fails.
+    @MainActor
+    func replaceCapture(
+        for track: RealtimeVideoTrack,
+        videoFormat: RealtimeVideoFormat,
+        previousFormat: RealtimeVideoFormat,
+        orientation: CameraOrientation
+    ) async throws {
+        await stopCapture(for: track)
+        do {
+            try await startCapture(for: track, videoFormat: videoFormat, orientation: orientation)
+            try stateLock.withLock {
+                try Task.checkCancellation()
+                guard activeTrack === track else { throw Self.inactiveTrackError }
+                track.updateVideoFormat(videoFormat)
+            }
+        } catch {
+            let updateError = error
+            // Restore capture even if the caller cancelled the format change.
+            let restoration = Task {
+                await stopCapture(for: track)
+                try await startCapture(for: track, videoFormat: previousFormat, orientation: orientation)
+            }
+            do {
+                try await restoration.value
+            } catch {
+                if currentTrack === track {
+                    errorListener(XmaxError.from(error))
+                }
+            }
+            throw updateError
+        }
+    }
+
+    /// Stops the capture owned by a track and drops any pending preview frame from it.
+    func stopCapture(for track: RealtimeVideoTrack) async {
+        let shouldStop = stateLock.withLock {
+            guard activeTrack === track else { return false }
+            captureID = nil
+            preview?.dispatcher.reset()
+            return true
+        }
+        if shouldStop {
+            await captureManager.stop()
+        }
+    }
+
+    /// Starts the track's camera with the requested format and its existing preview settings.
+    func startCapture(
+        for track: RealtimeVideoTrack,
+        videoFormat: RealtimeVideoFormat,
+        orientation: CameraOrientation
+    ) async throws {
+        try Task.checkCancellation()
+        let output = try VideoFormat(width: videoFormat.width, height: videoFormat.height, pixelFormat: .nv12)
+        let captureID = UUID()
+        let (camera, preview, rotation, mirrored) = try stateLock.withLock {
+            guard activeTrack === track, let preview = self.preview, let camera = track.cameraDevice else {
+                throw Self.inactiveTrackError
+            }
+            self.captureID = captureID
+            return (camera, preview, self.rotation, mirror ?? (camera.position == .front))
+        }
+
+        try await captureManager.start(
+            videoFormat: output,
+            frameRate: videoFormat.fps,
+            camera: camera,
+            orientation: orientation,
+            rotation: rotation,
+            mirrored: mirrored,
+            frameListener: { [weak self] frame in
+                try self?.handleFrame(frame, track: track, preview: preview, captureID: captureID)
+            },
+            errorListener: { [weak self] error in
+                guard let self, stateLock.withLock({ self.captureID == captureID }) else { return }
+                errorListener(error)
+            }
+        )
+    }
+
+    static var inactiveTrackError: XmaxError {
+        XmaxError(code: .cancelled, message: "Camera stream is no longer active")
     }
 
     /// The camera preview presenter and dispatcher.
@@ -557,15 +613,17 @@ private extension CameraController {
     ///   - frame: The oriented and resized capture frame.
     ///   - track: The camera track producing the frame.
     ///   - preview: The track's preview resources.
+    ///   - captureID: The capture producing the frame.
     ///
     /// - Throws: An error if the frame listener fails.
     func handleFrame(
         _ frame: VideoFrame,
         track: RealtimeVideoTrack,
-        preview: Preview
+        preview: Preview,
+        captureID: UUID
     ) throws {
         let accepted = try stateLock.withLock {
-            guard activeTrack === track else {
+            guard activeTrack === track, self.captureID == captureID else {
                 return false
             }
             preview.dispatcher.enqueue(frame)
