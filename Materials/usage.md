@@ -24,19 +24,23 @@ actor.
 
 ## Camera microphone
 
-Camera input does not use the microphone by default. Opt in when creating the
-local camera stream:
+Camera input does not use the microphone by default. Pass `.systemDefault` to
+use the system microphone when creating the local camera stream.
 
 ```swift
+import AVFoundation
+
+guard await AVCaptureDevice.requestAccess(for: .video),
+      await AVCaptureDevice.requestAccess(for: .audio) else { return }
+
 let localStream = try await realtime.createLocalCameraStream(
-    position: .front,
-    useMicrophone: true
+    camera: .position(.front),
+    microphone: .systemDefault
 )
 ```
 
-Add `NSMicrophoneUsageDescription` to your app's `Info.plist`. XmaxSDK requests
-microphone permission when creating the stream and throws an `XmaxError` if
-permission is denied. Creating the stream only starts camera preview; microphone
+Add `NSMicrophoneUsageDescription` to your app's `Info.plist` and obtain permission
+before creating the stream. Creating the stream starts camera preview. Microphone
 capture starts when you call `connect(localStream:)` or the one-call
 `startGeneration(localStream:context:)` flow. The microphone is not played back
 locally.
@@ -205,12 +209,13 @@ image or video. Applications do not need to duplicate these sizing calculations.
 ## Upload encoding
 
 Pass a `RealtimeVideoFormat` when creating a camera, image, or video stream to
-override its upload bitrate and encoding preference:
+override its upload bitrate and encoding preference. This example configures an
+X2.1 camera stream.
 
 ```swift
 let format = RealtimeVideoFormat(
-    width: 832,
-    height: 1472,
+    width: 1080,
+    height: 1920,
     fps: 24,
     minimumBitrate: 1500,
     maximumBitrate: 3000,
@@ -218,7 +223,7 @@ let format = RealtimeVideoFormat(
 )
 let localStream = try await realtime.createLocalCameraStream(
     videoFormat: format,
-    position: .front
+    camera: .position(.front)
 )
 ```
 

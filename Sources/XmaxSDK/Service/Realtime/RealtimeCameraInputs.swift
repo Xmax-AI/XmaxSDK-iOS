@@ -52,4 +52,18 @@ struct CameraInputConfiguration: Sendable {
     let rotation: RealtimeCameraRotation
     let mirror: Bool?
     let warmupMs: Int64
+
+    init(
+        camera: RealtimeCamera? = nil,
+        microphone: RealtimeMicrophone = .disabled,
+        rotation: RealtimeCameraRotation = .rotation0,
+        mirror: Bool? = nil,
+        warmupMs: Int64 = 0
+    ) {
+        self.camera = camera
+        self.microphone = microphone
+        self.rotation = rotation
+        self.mirror = mirror
+        self.warmupMs = warmupMs
+    }
 }

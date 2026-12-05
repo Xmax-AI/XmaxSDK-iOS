@@ -51,7 +51,8 @@ final class CameraControllerTests: XCTestCase {
             mediaService: MediaService(model: .x2_1), captureManager: capture
         )
         let stream = try await controller.createLocalCameraStream(
-            videoFormat: RealtimeModel.x2_1.defaultCameraVideoFormat, position: .back
+            videoFormat: RealtimeModel.x2_1.defaultCameraVideoFormat,
+            configuration: .init(camera: .position(.back))
         )
         try await controller.updateOrientation(.portrait)
         let format = RealtimeVideoFormat(
@@ -81,7 +82,10 @@ final class CameraControllerTests: XCTestCase {
             mediaService: MediaService(model: .x2_1), captureManager: capture
         )
         let original = RealtimeModel.x2_1.defaultCameraVideoFormat
-        let stream = try await controller.createLocalCameraStream(videoFormat: original, position: .front)
+        let stream = try await controller.createLocalCameraStream(
+            videoFormat: original,
+            configuration: .init(camera: .position(.front))
+        )
         let calls = capture.calls
         do {
             try await controller.updateVideoFormat(RealtimeVideoFormat(width: 720, height: 1280, fps: 30))
@@ -105,7 +109,10 @@ final class CameraControllerTests: XCTestCase {
         XCTAssertNoThrow(try tooFast.validate())
 
         do {
-            _ = try await controller.createLocalCameraStream(videoFormat: tooFast, position: .front)
+            _ = try await controller.createLocalCameraStream(
+                videoFormat: tooFast,
+                configuration: .init(camera: .position(.front))
+            )
             XCTFail("Expected camera creation above 30 fps to fail")
         } catch {
             XCTAssertEqual((error as? XmaxError)?.code, .invalidConfiguration)
@@ -115,7 +122,10 @@ final class CameraControllerTests: XCTestCase {
         XCTAssertNil(controller.currentTrack)
 
         let original = RealtimeModel.x2_1.defaultCameraVideoFormat
-        let stream = try await controller.createLocalCameraStream(videoFormat: original, position: .front)
+        let stream = try await controller.createLocalCameraStream(
+            videoFormat: original,
+            configuration: .init(camera: .position(.front))
+        )
         let calls = capture.calls
         do {
             try await controller.updateVideoFormat(tooFast)
@@ -135,7 +145,10 @@ final class CameraControllerTests: XCTestCase {
             mediaService: MediaService(model: .x2_1), captureManager: capture
         )
         let original = RealtimeModel.x2_1.defaultCameraVideoFormat
-        let stream = try await controller.createLocalCameraStream(videoFormat: original, position: .front)
+        let stream = try await controller.createLocalCameraStream(
+            videoFormat: original,
+            configuration: .init(camera: .position(.front))
+        )
         do {
             try await controller.updateVideoFormat(RealtimeVideoFormat(width: 1920, height: 1080, fps: 30))
             XCTFail("Expected capture update to fail")
@@ -160,7 +173,10 @@ final class CameraControllerTests: XCTestCase {
             width: 1080, height: 1920, fps: 30,
             minimumBitrate: 1500, maximumBitrate: 3000, encoderPreference: .maintainFramerate
         )
-        let stream = try await controller.createLocalCameraStream(videoFormat: portrait, position: .front)
+        let stream = try await controller.createLocalCameraStream(
+            videoFormat: portrait,
+            configuration: .init(camera: .position(.front))
+        )
         try await controller.updateOrientation(.portrait)
 
         for orientation in [CameraOrientation.landscapeLeft, .landscapeRight] {
@@ -191,7 +207,10 @@ final class CameraControllerTests: XCTestCase {
                 width: width, height: height, fps: 30,
                 minimumBitrate: 1500, maximumBitrate: 3000, encoderPreference: .maintainFramerate
             )
-            let stream = try await controller.createLocalCameraStream(videoFormat: requested, position: .front)
+            let stream = try await controller.createLocalCameraStream(
+                videoFormat: requested,
+                configuration: .init(camera: .position(.front))
+            )
 
             XCTAssertEqual(stream.videoTrack?.videoFormat, requested)
             XCTAssertEqual(capture.calls, [.start(try VideoFormat(width: width, height: height, pixelFormat: .nv12), 30, .front)])
@@ -211,7 +230,8 @@ final class CameraControllerTests: XCTestCase {
         )
         do {
             _ = try await controller.createLocalCameraStream(
-                videoFormat: RealtimeVideoFormat(width: 832, height: 1472, fps: 24), position: .front
+                videoFormat: RealtimeVideoFormat(width: 832, height: 1472, fps: 24),
+                configuration: .init(camera: .position(.front))
             )
             XCTFail("Expected unsupported resolution to fail")
         } catch {
@@ -237,7 +257,10 @@ final class CameraControllerTests: XCTestCase {
             width: 640, height: 480, fps: 25,
             minimumBitrate: 1500, maximumBitrate: 3000, encoderPreference: .maintainFramerate
         )
-        let stream = try await controller.createLocalCameraStream(videoFormat: requested, position: .front)
+        let stream = try await controller.createLocalCameraStream(
+            videoFormat: requested,
+            configuration: .init(camera: .position(.front))
+        )
         XCTAssertEqual(stream.videoTrack?.videoFormat, RealtimeVideoFormat(
             width: 896, height: 672, fps: 25,
             minimumBitrate: 1500, maximumBitrate: 3000, encoderPreference: .maintainFramerate
@@ -253,11 +276,12 @@ final class CameraControllerTests: XCTestCase {
         let permissions = PermissionManagingStub()
         let controller = makeManager(rtcManager: rtc, permissionManager: permissions, captureManager: capture)
         let stream = try await controller.createLocalCameraStream(
-            videoFormat: RealtimeVideoFormat(width: 1024, height: 768, fps: 30), position: .front
+            videoFormat: RealtimeVideoFormat(width: 1024, height: 768, fps: 30),
+            configuration: .init(camera: .position(.front))
         )
         XCTAssertEqual(permissions.cameraRequestCount, 1)
         XCTAssertEqual(permissions.microphoneRequestCount, 0)
-        XCTAssertFalse(controller.useMicrophone)
+        XCTAssertFalse(controller.hasMicrophoneInput)
         XCTAssertEqual(stream.id, StreamID.local.rawValue)
         XCTAssertEqual(stream.videoTrack?.id, "video0")
         XCTAssertEqual(stream.videoTrack?.position, .front)
@@ -273,11 +297,13 @@ final class CameraControllerTests: XCTestCase {
         let capture = CameraCaptureManagingStub()
         let controller = makeManager(captureManager: capture)
         _ = try await controller.createLocalCameraStream(
-            videoFormat: RealtimeVideoFormat(width: 1024, height: 768, fps: 30), position: .front
+            videoFormat: RealtimeVideoFormat(width: 1024, height: 768, fps: 30),
+            configuration: .init(camera: .position(.front))
         )
         do {
             _ = try await controller.createLocalCameraStream(
-                videoFormat: RealtimeVideoFormat(width: 1024, height: 768, fps: 30), position: .back
+                videoFormat: RealtimeVideoFormat(width: 1024, height: 768, fps: 30),
+                configuration: .init(camera: .position(.back))
             )
             XCTFail("Expected duplicate stream to fail")
         } catch {
@@ -293,7 +319,8 @@ final class CameraControllerTests: XCTestCase {
         let controller = makeManager(captureManager: capture)
         do {
             _ = try await controller.createLocalCameraStream(
-                videoFormat: RealtimeVideoFormat(width: 1024, height: 768, fps: 30), position: .front
+                videoFormat: RealtimeVideoFormat(width: 1024, height: 768, fps: 30),
+                configuration: .init(camera: .position(.front))
             )
             XCTFail("Expected capture failure")
         } catch {
@@ -308,7 +335,8 @@ final class CameraControllerTests: XCTestCase {
         let rtc = RtcManagingStub()
         let controller = makeManager(rtcManager: rtc, captureManager: capture)
         let original = try await controller.createLocalCameraStream(
-            videoFormat: RealtimeVideoFormat(width: 1024, height: 768, fps: 30), position: .front
+            videoFormat: RealtimeVideoFormat(width: 1024, height: 768, fps: 30),
+            configuration: .init(camera: .position(.front))
         )
         let switched = try await controller.switchCamera()
         XCTAssertTrue(original.videoTrack === switched.videoTrack)
@@ -323,7 +351,8 @@ final class CameraControllerTests: XCTestCase {
         let rtc = RtcManagingStub()
         let controller = makeManager(rtcManager: rtc, captureManager: capture)
         let original = try await controller.createLocalCameraStream(
-            videoFormat: RealtimeVideoFormat(width: 1024, height: 768, fps: 30), position: .front
+            videoFormat: RealtimeVideoFormat(width: 1024, height: 768, fps: 30),
+            configuration: .init(camera: .position(.front))
         )
         do {
             _ = try await controller.switchCamera()
@@ -346,7 +375,8 @@ final class CameraControllerTests: XCTestCase {
             videoFrameListener: { recorder.append($0) }
         )
         let stream = try await controller.createLocalCameraStream(
-            videoFormat: RealtimeVideoFormat(width: 1024, height: 768, fps: 30), position: .front
+            videoFormat: RealtimeVideoFormat(width: 1024, height: 768, fps: 30),
+            configuration: .init(camera: .position(.front))
         )
         let track = try XCTUnwrap(stream.videoTrack)
         let binding = try XCTUnwrap(VideoRenderRegistry.binding(for: track))
@@ -385,7 +415,8 @@ final class CameraControllerTests: XCTestCase {
             videoFrameListener: { try streamController.pushLocalVideoFrame($0) }
         )
         _ = try await controller.createLocalCameraStream(
-            videoFormat: RealtimeVideoFormat(width: 1024, height: 768, fps: 30), position: .front
+            videoFormat: RealtimeVideoFormat(width: 1024, height: 768, fps: 30),
+            configuration: .init(camera: .position(.front))
         )
         let frame = try Self.testFrame()
         try capture.emitFrame(frame)
@@ -446,15 +477,14 @@ extension CameraControllerTests {
         )
         _ = try await controller.createLocalCameraStream(
             videoFormat: RealtimeVideoFormat(width: 1024, height: 768, fps: 24),
-            position: .front,
-            useMicrophone: true
+            configuration: .init(camera: .position(.front), microphone: .systemDefault)
         )
 
         XCTAssertEqual(permissions.microphoneRequestCount, 1)
-        XCTAssertTrue(controller.useMicrophone)
+        XCTAssertTrue(controller.hasMicrophoneInput)
         XCTAssertFalse(rtcManager.calls.contains(.startAudioCapture))
         await controller.stopLocalCameraStream()
-        XCTAssertFalse(controller.useMicrophone)
+        XCTAssertFalse(controller.hasMicrophoneInput)
         XCTAssertFalse(rtcManager.calls.contains(.stopAudioCapture))
     }
 
@@ -471,15 +501,14 @@ extension CameraControllerTests {
         do {
             _ = try await controller.createLocalCameraStream(
                 videoFormat: RealtimeVideoFormat(width: 1024, height: 768, fps: 24),
-                position: .front,
-                useMicrophone: true
+                configuration: .init(camera: .position(.front), microphone: .systemDefault)
             )
             XCTFail("Expected microphone permission to be denied")
         } catch {
             XCTAssertEqual(error as? XmaxError, expectedError)
         }
         XCTAssertNil(controller.currentTrack)
-        XCTAssertFalse(controller.useMicrophone)
+        XCTAssertFalse(controller.hasMicrophoneInput)
         XCTAssertTrue(rtcManager.calls.isEmpty)
     }
 
@@ -488,8 +517,7 @@ extension CameraControllerTests {
         let controller = makeManager(rtcManager: rtcManager)
         _ = try await controller.createLocalCameraStream(
             videoFormat: RealtimeVideoFormat(width: 1024, height: 768, fps: 24),
-            position: .front,
-            useMicrophone: true
+            configuration: .init(camera: .position(.front), microphone: .systemDefault)
         )
         try controller.startMicrophoneCapture()
         try controller.startMicrophoneCapture()

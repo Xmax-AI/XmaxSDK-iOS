@@ -143,7 +143,7 @@ actor MediaController: MediaControlling {
     var hasAudio: Bool {
         switch activeSource?.kind {
         case .camera:
-            return cameraController.useMicrophone
+            return cameraController.hasMicrophoneInput
         case .video:
             return videoController?.hasAudio ?? false
         case .external:
@@ -224,21 +224,6 @@ actor MediaController: MediaControlling {
                 configuration: configuration
             )
         }
-    }
-
-    func createLocalCameraStream(
-        videoFormat: RealtimeVideoFormat,
-        position: CameraPosition,
-        useMicrophone: Bool = false
-    ) async throws -> RealtimeMediaStream {
-        try await createLocalCameraStream(
-            videoFormat: videoFormat,
-            configuration: CameraInputConfiguration(
-                camera: .position(position), microphone: useMicrophone ? .systemDefault : .disabled,
-                rotation: .rotation0, mirror: nil, warmupMs: 0
-            ),
-            replacingExistingSource: false
-        )
     }
 
     var cameraWarmupMs: Int64 {

@@ -517,7 +517,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
             case .camera:
                 local = try await components.manager.createLocalCameraStream(
                     videoFormat: RealtimeModel.x2_1.defaultCameraVideoFormat,
-                    position: .front
+                    camera: .position(.front)
                 )
                 canvasSize = CGSize(width: 1080, height: 1920)
                 contain = false
@@ -674,7 +674,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
             let components = makeComponents()
             let localStream = try await components.manager.createLocalCameraStream(
                 videoFormat: videoFormat,
-                position: .front
+                camera: .position(.front)
             )
             let starting = Task.detached(priority: .background) {
                 try await components.manager.startGeneration(
@@ -1116,7 +1116,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         let components = makeComponents()
         let localStream = try await components.manager.createLocalCameraStream(
             videoFormat: videoFormat,
-            position: .front
+            camera: .position(.front)
         )
 
         let remoteStream = try await components.manager.connect(
@@ -1160,7 +1160,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         let components = makeComponents()
         let localStream = try await components.manager.createLocalCameraStream(
             videoFormat: videoFormat,
-            position: .front
+            camera: .position(.front)
         )
         _ = try await components.manager.connect(localStream: localStream)
 
@@ -1196,7 +1196,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         let components = makeComponents()
         let localStream = try await components.manager.createLocalCameraStream(
             videoFormat: videoFormat,
-            position: .front
+            camera: .position(.front)
         )
         _ = try await components.manager.connect(localStream: localStream)
 
@@ -1237,7 +1237,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         let creation = Task {
             try await components.manager.createLocalCameraStream(
                 videoFormat: videoFormat,
-                position: .front
+                camera: .position(.front)
             )
         }
         await fulfillment(of: [initializationStarted], timeout: 2)
@@ -1276,7 +1276,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         let components = makeComponents()
         let localStream = try await components.manager.createLocalCameraStream(
             videoFormat: videoFormat,
-            position: .front
+            camera: .position(.front)
         )
         try await components.manager.setRemoteAudioVolume(0.35)
         _ = try await components.manager.connect(localStream: localStream)
@@ -1304,7 +1304,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         let components = makeComponents()
         let localStream = try await components.manager.createLocalCameraStream(
             videoFormat: videoFormat,
-            position: .front
+            camera: .position(.front)
         )
         _ = try await components.manager.connect(localStream: localStream)
         let startTask = Task {
@@ -1352,8 +1352,8 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         let components = makeComponents()
         let localStream = try await components.manager.createLocalCameraStream(
             videoFormat: videoFormat,
-            position: .front,
-            useMicrophone: true
+            camera: .position(.front),
+            microphone: .systemDefault
         )
         _ = try await components.manager.connect(localStream: localStream)
         let firstStartTask = Task {
@@ -1577,7 +1577,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
             let local: RealtimeMediaStream
             switch source {
             case .camera:
-                local = try await manager.createLocalCameraStream(useMicrophone: true)
+                local = try await manager.createLocalCameraStream(microphone: .systemDefault)
             case .video:
                 local = try await manager.createLocalVideoStream(fileURL: URL(fileURLWithPath: "/tmp/source.mp4"))
             case .image:
@@ -1692,7 +1692,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         let components = makeComponents()
         let manager: any XmaxRealtimeManaging = components.manager
         let rtc = components.rtcManager
-        let local = try await manager.createLocalCameraStream(useMicrophone: true)
+        let local = try await manager.createLocalCameraStream(microphone: .systemDefault)
         let bot = RemoteStream(roomID: "room-id", userID: "bot-user")
         let first = Task {
             try await manager.startGeneration(localStream: local, context: RealtimeContext(prompt: "first"))
@@ -1788,7 +1788,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         let components = makeComponents(timing: timing.timing)
         let localStream = try await components.manager.createLocalCameraStream(
             videoFormat: videoFormat,
-            position: .front
+            camera: .position(.front)
         )
 
         let startTask = Task {
@@ -1976,7 +1976,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
     func testCameraMicrophoneFollowsConnectionLifecycle() async throws {
         let components = makeComponents()
         let manager: any XmaxRealtimeManaging = components.manager
-        let stream = try await manager.createLocalCameraStream(useMicrophone: true)
+        let stream = try await manager.createLocalCameraStream(microphone: .systemDefault)
         let hasAudio = await components.mediaController.hasAudio
         XCTAssertTrue(hasAudio)
         XCTAssertFalse(components.rtcManager.calls.contains(.startAudioCapture))
@@ -2011,7 +2011,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         let manager: any XmaxRealtimeManaging = components.manager
         let stream = try await manager.createLocalCameraStream(
             videoFormat: videoFormat,
-            position: .front
+            camera: .position(.front)
         )
         _ = try await manager.connect(localStream: stream)
         await manager.close()
@@ -2031,7 +2031,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
             permissionManager: PermissionManagingStub(microphoneError: expectedError)
         )
         do {
-            _ = try await components.manager.createLocalCameraStream(useMicrophone: true)
+            _ = try await components.manager.createLocalCameraStream(microphone: .systemDefault)
             XCTFail("Expected microphone permission to fail")
         } catch {
             XCTAssertEqual(error as? XmaxError, expectedError)
@@ -2048,7 +2048,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         let components = makeComponents(
             rtcManager: RtcManagingStub(startAudioCaptureError: expectedError)
         )
-        let stream = try await components.manager.createLocalCameraStream(useMicrophone: true)
+        let stream = try await components.manager.createLocalCameraStream(microphone: .systemDefault)
         do {
             _ = try await components.manager.connect(localStream: stream)
             XCTFail("Expected microphone start to fail")
@@ -2066,7 +2066,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
     func testCameraConnectionFailureStopsMicrophoneAndPreservesPreview() async throws {
         let expectedError = XmaxError(code: .sessionError, message: "Session creation failed")
         let components = makeComponents(sessionCreateError: expectedError)
-        let stream = try await components.manager.createLocalCameraStream(useMicrophone: true)
+        let stream = try await components.manager.createLocalCameraStream(microphone: .systemDefault)
         do {
             _ = try await components.manager.connect(localStream: stream)
             XCTFail("Expected session creation to fail")
@@ -2092,7 +2092,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
                 try await Task.sleep(nanoseconds: 30000000000)
             })
             let components = makeComponents(rtcManager: rtcManager)
-            let stream = try await components.manager.createLocalCameraStream(useMicrophone: true)
+            let stream = try await components.manager.createLocalCameraStream(microphone: .systemDefault)
             let connecting = Task {
                 try await components.manager.connect(localStream: stream)
             }
@@ -2124,7 +2124,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
                 code: .rtcError, message: "Microphone stop failed"
             ))
         )
-        let stream = try await components.manager.createLocalCameraStream(useMicrophone: true)
+        let stream = try await components.manager.createLocalCameraStream(microphone: .systemDefault)
         _ = try await components.manager.connect(localStream: stream)
         await components.manager.close()
 
@@ -2142,7 +2142,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
                 width: 832, height: 1472, fps: 24,
                 minimumBitrate: 1500, maximumBitrate: 3000, encoderPreference: .maintainFramerate
             ),
-            position: .front
+            camera: .position(.front)
         )
         let expectedFormat = RealtimeVideoFormat(
             width: 1024, height: 768, fps: 24,
@@ -2209,7 +2209,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         let components = makeComponents()
         let localStream = try await components.manager.createLocalCameraStream(
             videoFormat: videoFormat,
-            position: .front
+            camera: .position(.front)
         )
         _ = try await components.manager.connect(localStream: localStream)
 
@@ -2247,7 +2247,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         }
         let localStream = try await components.manager.createLocalCameraStream(
             videoFormat: videoFormat,
-            position: .front
+            camera: .position(.front)
         )
         _ = try await components.manager.connect(localStream: localStream)
         XCTAssertFalse(components.sessionService.calls.contains(.startHeartbeat("session-id")))
@@ -2288,7 +2288,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         }
         let localStream = try await components.manager.createLocalCameraStream(
             videoFormat: videoFormat,
-            position: .front
+            camera: .position(.front)
         )
         _ = try await components.manager.connect(localStream: localStream)
         let startTask = Task {
@@ -2334,7 +2334,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         }
         let localStream = try await components.manager.createLocalCameraStream(
             videoFormat: videoFormat,
-            position: .front
+            camera: .position(.front)
         )
         _ = try await components.manager.connect(localStream: localStream)
 
@@ -2355,7 +2355,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         }
         let localStream = try await components.manager.createLocalCameraStream(
             videoFormat: videoFormat,
-            position: .front
+            camera: .position(.front)
         )
 
         _ = try await components.manager.connect(localStream: localStream)
@@ -2397,9 +2397,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
 
         try await manager.updateCameraFormat(.ratio16x9)
         let current = await manager.currentCameraVideoFormat
-        let preset = await manager.currentCameraPreset
         XCTAssertEqual(current, updated)
-        XCTAssertEqual(preset, .resolution1920x1080)
         XCTAssertEqual(track.videoFormat, current)
         XCTAssertEqual(view.bounds, .zero)
 
@@ -2417,7 +2415,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
     func testCameraRatioCreationUsesSelectedModelDimensions() async throws {
         let components = makeComponents(cameraMediaService: MediaService(model: .x2_1_flash), model: .x2_1_flash)
         let manager: any XmaxRealtimeManaging = components.manager
-        let stream = try await manager.createLocalCameraStream(videoFormat: .ratio9x16, position: .back)
+        let stream = try await manager.createLocalCameraStream(videoFormat: .ratio9x16, camera: .position(.back))
 
         XCTAssertEqual(stream.videoTrack?.videoFormat, RealtimeVideoFormat(width: 704, height: 1280, fps: 30))
         XCTAssertEqual(stream.videoTrack?.position, .back)
@@ -2484,16 +2482,16 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         await manager.close()
     }
 
-    func testCameraPresetCreationUsesAllSupportedModelFormats() async throws {
+    func testCameraRatioCreationUsesAllSupportedModelFormats() async throws {
         for model in RealtimeModel.allCases {
-            for format in model.supportedVideoFormats {
-                let preset = try XCTUnwrap(RealtimeCameraPreset.allCases.first { $0.size == format.size })
+            for ratio in RealtimeCameraRatio.allCases {
+                let format = try model.resolveCameraFormat(ratio)
                 let components = makeComponents(cameraMediaService: MediaService(model: model), model: model)
                 let manager: any XmaxRealtimeManaging = components.manager
-                let stream = try await manager.createLocalCameraStream(preset: preset)
+                let stream = try await manager.createLocalCameraStream(videoFormat: ratio)
                 XCTAssertEqual(stream.videoTrack?.videoFormat, format)
-                let currentPreset = await manager.currentCameraPreset
-                XCTAssertEqual(currentPreset, preset)
+                let currentFormat = await manager.currentCameraVideoFormat
+                XCTAssertEqual(currentFormat, format)
                 await manager.close()
             }
         }
@@ -2823,7 +2821,7 @@ private extension XmaxRealtimeManagerTests {
         let components = makeComponents()
         let localStream = try await components.manager.createLocalCameraStream(
             videoFormat: videoFormat,
-            position: .front
+            camera: .position(.front)
         )
         if connectFirst {
             _ = try await components.manager.connect(localStream: localStream)

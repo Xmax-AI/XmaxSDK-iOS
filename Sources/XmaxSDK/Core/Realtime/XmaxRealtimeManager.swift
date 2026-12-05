@@ -156,19 +156,6 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
         }
     }
 
-    /// The preset matching current camera dimensions, independent of frame rate or encoding level.
-    var currentCameraPreset: RealtimeCameraPreset? {
-        get async {
-            guard let format = await currentCameraVideoFormat else {
-                return nil
-            }
-
-            return RealtimeCameraPreset.allCases.first {
-                $0.size == format.size
-            }
-        }
-    }
-
     /// Whether remote frame interpolation is currently enabled.
     var isFrameInterpolationEnabled: Bool {
         get async {
@@ -389,33 +376,6 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
 
     // MARK: - Local Media？
 
-    /// Creates a local camera stream and starts its preview.
-    ///
-    /// Bind the returned track to a preview view. The state becomes `ready` after the bound view
-    /// receives a valid frame.
-    ///
-    /// - Parameters:
-    ///   - videoFormat: The camera capture and encoding format.
-    ///   - position: The camera position to use initially.
-    ///   - useMicrophone: Whether to request microphone access during creation and capture audio
-    ///     while connected.
-    ///
-    /// - Returns: A media stream containing the local camera video track.
-    ///
-    /// - Throws: An error if configuration is invalid, a required permission is denied, an
-    ///   operation conflicts, or capture cannot start.
-    func createLocalCameraStream(
-        videoFormat: RealtimeVideoFormat,
-        position: CameraPosition,
-        useMicrophone: Bool = false
-    ) async throws -> RealtimeMediaStream {
-        try await createLocalCameraStream(
-            videoFormat: videoFormat, camera: .position(position),
-            microphone: useMicrophone ? .systemDefault : .disabled,
-            rotation: .rotation0, mirror: nil, warmupMs: 0
-        )
-    }
-
     func createLocalCameraStream(
         videoFormat: RealtimeVideoFormat,
         camera: RealtimeCamera?,
@@ -458,18 +418,16 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
 
     /// Updates camera dimensions while preserving frame rate and encoding settings.
     ///
-    /// - Parameter preset: The requested resolution preset.
+    /// - Parameter ratio: The requested camera framing ratio.
     ///
-    /// - Throws: An error if the state or preset is invalid, an operation conflicts, or capture
+    /// - Throws: An error if the state or ratio is invalid, an operation conflicts, or capture
     ///   configuration fails.
     func updateCameraFormat(
-        _ preset: RealtimeCameraPreset
+        _ ratio: RealtimeCameraRatio
     ) async throws {
-        try await updateCameraFormat { current in
-            current.resized(
-                width: Int(preset.size.width),
-                height: Int(preset.size.height)
-            )
+        try await updateCameraFormat { [options] current in
+            let target = try options.model.resolveCameraFormat(ratio)
+            return current.resized(width: target.width, height: target.height)
         }
     }
 
@@ -480,7 +438,7 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
     /// - Throws: An error if the camera is not ready, realtime is connected, or configuration
     ///   fails.
     private func updateCameraFormat(
-        resolve: @escaping @Sendable (RealtimeVideoFormat) -> RealtimeVideoFormat
+        resolve: @escaping @Sendable (RealtimeVideoFormat) throws -> RealtimeVideoFormat
     ) async throws {
         try await lifecycleManager.run(kind: .media) { [self] token in
             try await ensureLocalMediaCanChange(

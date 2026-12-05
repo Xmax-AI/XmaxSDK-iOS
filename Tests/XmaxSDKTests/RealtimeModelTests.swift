@@ -31,17 +31,15 @@ final class RealtimeModelTests: XCTestCase {
             model.defaultCameraVideoFormat,
             RealtimeVideoFormat(width: 1080, height: 1920, fps: 30)
         )
-        XCTAssertEqual(model.supportedVideoFormats, [
+        let expected = [
             RealtimeVideoFormat(width: 1920, height: 1080, fps: 30),
             RealtimeVideoFormat(width: 1080, height: 1920, fps: 30),
             RealtimeVideoFormat(width: 1408, height: 1408, fps: 30),
             RealtimeVideoFormat(width: 1152, height: 1536, fps: 30),
             RealtimeVideoFormat(width: 1536, height: 1152, fps: 30)
-        ])
-        XCTAssertEqual(try RealtimeCameraRatio.allCases.map(model.resolveCameraPreset), [
-            .resolution1920x1080, .resolution1080x1920, .resolution1408x1408,
-            .resolution1152x1536, .resolution1536x1152
-        ])
+        ]
+        XCTAssertEqual(model.supportedVideoFormats, expected)
+        XCTAssertEqual(try RealtimeCameraRatio.allCases.map(model.resolveCameraFormat), expected)
     }
 
     func testX21FlashModelCameraFormats() throws {
@@ -60,9 +58,12 @@ final class RealtimeModelTests: XCTestCase {
             RealtimeVideoFormat(width: 1024, height: 768, fps: 30),
             RealtimeVideoFormat(width: 768, height: 1024, fps: 30)
         ])
-        XCTAssertEqual(try RealtimeCameraRatio.allCases.map(model.resolveCameraPreset), [
-            .resolution1280x704, .resolution704x1280, .resolution960x960,
-            .resolution768x1024, .resolution1024x768
+        XCTAssertEqual(try RealtimeCameraRatio.allCases.map(model.resolveCameraFormat), [
+            RealtimeVideoFormat(width: 1280, height: 704, fps: 30),
+            RealtimeVideoFormat(width: 704, height: 1280, fps: 30),
+            RealtimeVideoFormat(width: 960, height: 960, fps: 30),
+            RealtimeVideoFormat(width: 768, height: 1024, fps: 30),
+            RealtimeVideoFormat(width: 1024, height: 768, fps: 30)
         ])
     }
 

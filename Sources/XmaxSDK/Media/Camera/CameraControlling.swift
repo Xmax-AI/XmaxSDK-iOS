@@ -25,7 +25,7 @@ protocol CameraControlling: Sendable {
     }
 
     /// Whether the camera stream uses microphone input.
-    var useMicrophone: Bool {
+    var hasMicrophoneInput: Bool {
         get
     }
 

@@ -8,9 +8,6 @@
 //  Copyright (c) 2026 XMAX.AI PTE. LTD.
 //
 
-import Foundation
-import CoreGraphics
-
 /// A realtime generation model supported by XmaxSDK.
 public enum RealtimeModel: String, CaseIterable, Sendable {
 
@@ -34,7 +31,7 @@ public enum RealtimeModel: String, CaseIterable, Sendable {
     /// ratio and use the closest generation canvas. An empty array allows variable canvas
     /// dimensions, resolved using pixel limits and alignment.
     public var supportedVideoFormats: [RealtimeVideoFormat] {
-        cameraPresets.map { videoFormat(for: $0.preset) }
+        cameraSizes.map { cameraFormat(width: $0.width, height: $0.height) }
     }
 
     /// The minimum local media and uplink area, in pixels; also limits variable generation canvases.
@@ -63,48 +60,47 @@ public enum RealtimeModel: String, CaseIterable, Sendable {
     /// The default camera capture format.
     public var defaultCameraVideoFormat: RealtimeVideoFormat {
         switch self {
-        case .x2_1: videoFormat(for: .resolution1080x1920)
-        case .x2_1_flash: videoFormat(for: .resolution704x1280)
+        case .x2_1: cameraFormat(width: 1080, height: 1920)
+        case .x2_1_flash: cameraFormat(width: 704, height: 1280)
         }
     }
 
     /// Resolves the model's supported dimensions for a requested framing ratio.
-    func resolveCameraPreset(_ ratio: RealtimeCameraRatio) throws -> RealtimeCameraPreset {
-        guard let preset = cameraPresets.first(where: { $0.ratio == ratio })?.preset else {
+    func resolveCameraFormat(_ ratio: RealtimeCameraRatio) throws -> RealtimeVideoFormat {
+        guard let size = cameraSizes.first(where: { $0.ratio == ratio }) else {
             throw XmaxError(
                 code: .invalidConfiguration,
                 message: "Model \(rawValue) does not support camera ratio \(ratio)"
             )
         }
-        return preset
+        return cameraFormat(width: size.width, height: size.height)
     }
 
-    private var cameraPresets: [(ratio: RealtimeCameraRatio, preset: RealtimeCameraPreset)] {
+    private var cameraSizes: [(ratio: RealtimeCameraRatio, width: Int, height: Int)] {
         switch self {
         case .x2_1:
             [
-                (.ratio16x9, .resolution1920x1080),
-                (.ratio9x16, .resolution1080x1920),
-                (.ratio1x1, .resolution1408x1408),
-                (.ratio3x4, .resolution1152x1536),
-                (.ratio4x3, .resolution1536x1152)
+                (.ratio16x9, 1920, 1080),
+                (.ratio9x16, 1080, 1920),
+                (.ratio1x1, 1408, 1408),
+                (.ratio3x4, 1152, 1536),
+                (.ratio4x3, 1536, 1152)
             ]
         case .x2_1_flash:
             [
-                (.ratio9x16, .resolution704x1280),
-                (.ratio16x9, .resolution1280x704),
-                (.ratio1x1, .resolution960x960),
-                (.ratio4x3, .resolution1024x768),
-                (.ratio3x4, .resolution768x1024)
+                (.ratio9x16, 704, 1280),
+                (.ratio16x9, 1280, 704),
+                (.ratio1x1, 960, 960),
+                (.ratio4x3, 1024, 768),
+                (.ratio3x4, 768, 1024)
             ]
         }
     }
 
-    func videoFormat(for preset: RealtimeCameraPreset) -> RealtimeVideoFormat {
-        let size = preset.size
-        return RealtimeVideoFormat(
-            width: Int(size.width),
-            height: Int(size.height),
+    private func cameraFormat(width: Int, height: Int) -> RealtimeVideoFormat {
+        RealtimeVideoFormat(
+            width: width,
+            height: height,
             fps: defaultFrameRate
         )
     }

@@ -25,7 +25,8 @@ final class MediaControllerTests: XCTestCase {
                 height: 768,
                 fps: 30
             ),
-            position: .front
+            configuration: .init(camera: .position(.front)),
+            replacingExistingSource: false
         )
 
         let ownsStream = await manager.owns(stream)
@@ -63,7 +64,8 @@ final class MediaControllerTests: XCTestCase {
                     height: 768,
                     fps: 30
                 ),
-                position: .front
+                configuration: .init(camera: .position(.front)),
+                replacingExistingSource: false
             )
             XCTFail("Expected RTC initialization to fail")
         } catch {
@@ -83,7 +85,8 @@ final class MediaControllerTests: XCTestCase {
                 height: 768,
                 fps: 30
             ),
-            position: .front
+            configuration: .init(camera: .position(.front)),
+            replacingExistingSource: false
         )
 
         await manager.stopLocalCameraStream()
@@ -108,7 +111,8 @@ final class MediaControllerTests: XCTestCase {
                 height: 768,
                 fps: 30
             ),
-            position: .front
+            configuration: .init(camera: .position(.front)),
+            replacingExistingSource: false
         )
 
         async let firstStop: Void = manager.stopLocalCameraStream()
@@ -134,7 +138,8 @@ final class MediaControllerTests: XCTestCase {
                 height: 768,
                 fps: 30
             ),
-            position: .front
+            configuration: .init(camera: .position(.front)),
+            replacingExistingSource: false
         )
 
         await manager.stopLocalStream()
@@ -157,7 +162,8 @@ final class MediaControllerTests: XCTestCase {
                 height: 768,
                 fps: 30
             ),
-            position: .front
+            configuration: .init(camera: .position(.front)),
+            replacingExistingSource: false
         )
 
         do {
@@ -167,7 +173,8 @@ final class MediaControllerTests: XCTestCase {
                     height: 768,
                     fps: 30
                 ),
-                position: .back
+                configuration: .init(camera: .position(.back)),
+                replacingExistingSource: false
             )
             XCTFail("Expected another local media source to be rejected")
         } catch {
@@ -202,7 +209,8 @@ final class MediaControllerTests: XCTestCase {
                 height: 768,
                 fps: 30
             ),
-            position: .front
+            configuration: .init(camera: .position(.front)),
+            replacingExistingSource: false
         )
 
         await manager.stopLocalCameraStream()

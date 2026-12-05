@@ -32,11 +32,6 @@ public protocol XmaxRealtimeManaging: Sendable {
         get async
     }
 
-    /// The preset matching the camera dimensions, or `nil` if no camera or matching preset exists.
-    var currentCameraPreset: RealtimeCameraPreset? {
-        get async
-    }
-
     /// Updates a ready, disconnected camera stream while preserving its track and view bindings.
     ///
     /// - Parameter videoFormat: The new capture dimensions, frame rate, and encoding settings.
@@ -48,15 +43,15 @@ public protocol XmaxRealtimeManaging: Sendable {
         _ videoFormat: RealtimeVideoFormat
     ) async throws
 
-    /// Updates camera dimensions while preserving the current frame rate, bitrate, and encoding
-    /// preference.
+    /// Updates a ready, disconnected camera's framing ratio while preserving the track, frame rate,
+    /// and encoding settings.
     ///
-    /// - Parameter preset: A resolution preset supported by the model.
+    /// - Parameter ratio: The framing ratio used to select the model's output dimensions.
     ///
-    /// - Throws: An error if the state or preset is invalid, another operation is active, or device
+    /// - Throws: An error if the state or ratio is invalid, another operation is active, or device
     ///   configuration fails.
     func updateCameraFormat(
-        _ preset: RealtimeCameraPreset
+        _ ratio: RealtimeCameraRatio
     ) async throws
 
     /// The applied uplink level, or `nil` before connection completes or after disconnection
@@ -219,27 +214,6 @@ public protocol XmaxRealtimeManaging: Sendable {
     func setFrameInterpolationEnabled(
         _ enabled: Bool
     ) async throws
-
-    /// Creates a local camera stream and starts its preview.
-    ///
-    /// Bind the returned track to a preview view. The state becomes `ready` after the bound view
-    /// receives a valid frame.
-    ///
-    /// - Parameters:
-    ///   - videoFormat: The camera capture and encoding format with a frame rate in `1...30` fps.
-    ///   - position: The camera position to use initially.
-    ///   - useMicrophone: Whether to request microphone access during creation and capture audio
-    ///     while connected.
-    ///
-    /// - Returns: A media stream containing the local camera video track.
-    ///
-    /// - Throws: An error if configuration is invalid, a required permission is denied, an
-    ///   operation conflicts, or capture cannot start.
-    func createLocalCameraStream(
-        videoFormat: RealtimeVideoFormat,
-        position: CameraPosition,
-        useMicrophone: Bool
-    ) async throws -> RealtimeMediaStream
 
     /// Creates a local camera stream and waits for its first captured frame.
     /// Request camera and any required microphone permissions before calling. Attach the returned

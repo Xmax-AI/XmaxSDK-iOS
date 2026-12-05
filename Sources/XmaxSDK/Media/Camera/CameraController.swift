@@ -122,7 +122,7 @@ final class CameraController: CameraControlling, @unchecked Sendable {
     }
 
     /// Whether the camera stream uses microphone input.
-    var useMicrophone: Bool {
+    var hasMicrophoneInput: Bool {
         stateLock.withLock {
             activeTrack != nil && microphone != .disabled
         }
@@ -238,20 +238,6 @@ final class CameraController: CameraControlling, @unchecked Sendable {
             await stopLocalCameraStream()
             throw XmaxError.from(error)
         }
-    }
-
-    func createLocalCameraStream(
-        videoFormat: RealtimeVideoFormat,
-        position: CameraPosition,
-        useMicrophone: Bool = false
-    ) async throws -> RealtimeMediaStream {
-        try await createLocalCameraStream(
-            videoFormat: videoFormat,
-            configuration: CameraInputConfiguration(
-                camera: .position(position), microphone: useMicrophone ? .systemDefault : .disabled,
-                rotation: .rotation0, mirror: nil, warmupMs: 0
-            )
-        )
     }
 
     /// Starts configured microphone capture without local audio playback.
