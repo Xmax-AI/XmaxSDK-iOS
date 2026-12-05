@@ -73,6 +73,11 @@ final class AgoraRtcPlatform: RtcPlatform, @unchecked Sendable {
         AgoraRtcEngineKit.destroy()
     }
 
+    /// Leaves the shared session active for the app that owns the external media source.
+    func preserveAudioSessionOnDisconnect() {
+        engine.setAudioSessionOperationRestriction(.deactivateSession)
+    }
+
     /// Applies the uplink encoder configuration.
     ///
     /// - Parameter configuration: The dimensions, frame rate, bitrate, and encoding preference.

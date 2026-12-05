@@ -21,6 +21,7 @@ enum RtcManagingCall: Equatable {
     case startAudioCapture
     case stopAudioCapture
     case configureLocalVideoMirror(CameraPosition)
+    case preserveAudioSessionOnDisconnect
     case useExternalVideoSource
     case startExternalAudioSource
     case stopExternalAudioSource
@@ -180,6 +181,10 @@ final class RtcManagingStub: RtcManaging, @unchecked Sendable {
                 throw encodingError
             }
         }
+    }
+
+    func preserveAudioSessionOnDisconnect() throws {
+        lock.withLock { storedCalls.append(.preserveAudioSessionOnDisconnect) }
     }
 
     func useExternalVideoSource() throws {

@@ -143,6 +143,7 @@ final class ExternalVideoController: ExternalVideoControlling, @unchecked Sendab
         }
 
         do {
+            try rtcManager.preserveAudioSessionOnDisconnect()
             try rtcManager.useExternalVideoSource()
             if hasAudio {
                 try rtcManager.startExternalAudioSource()

@@ -161,6 +161,12 @@ final class RtcManager: RtcManaging, @unchecked Sendable {
         }
     }
 
+    /// Leaves audio session deactivation to the app that owns the external media source.
+    /// - Throws: An error if the RTC engine is unavailable.
+    func preserveAudioSessionOnDisconnect() throws {
+        try withEngine { $0.preserveAudioSessionOnDisconnect() }
+    }
+
     /// Enables external video input.
     ///
     /// - Throws: An error if video source configuration fails.

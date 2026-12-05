@@ -45,6 +45,10 @@ protocol RtcManaging: Sendable {
     /// - Throws: An error if the engine cannot stop capture.
     func stopAudioCapture() throws
 
+    /// Leaves audio session deactivation to the app that owns the external media source.
+    /// - Throws: An error if the RTC engine is unavailable.
+    func preserveAudioSessionOnDisconnect() throws
+
     /// Enables external video input.
     ///
     /// - Throws: An error if video source configuration fails.

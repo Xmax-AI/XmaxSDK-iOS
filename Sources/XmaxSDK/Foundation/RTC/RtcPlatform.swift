@@ -16,6 +16,9 @@ typealias RtcRemoteVideoFrameListener = @Sendable (RealtimeVideoFrame) -> Void
 /// An engine interface separate from connection waits, timeouts, and leases.
 protocol RtcPlatform: AnyObject, Sendable {
 
+    /// Keeps the app’s shared audio session active when leaving the RTC room.
+    func preserveAudioSessionOnDisconnect()
+
     /// Applies the uplink encoder configuration.
     ///
     /// - Parameter configuration: The dimensions, frame rate, bitrate, and encoding preference.

@@ -19,7 +19,7 @@ final class ExternalVideoControllerTests: XCTestCase {
         let source = RealtimeExternalVideoSourceStub(hasAudio: true)
         _ = try await controller.createExternalVideoStream(source: source)
         XCTAssertTrue(controller.hasAudio)
-        XCTAssertEqual(rtc.calls, [.useExternalVideoSource, .startExternalAudioSource])
+        XCTAssertEqual(rtc.calls, [.preserveAudioSessionOnDisconnect, .useExternalVideoSource, .startExternalAudioSource])
         await controller.stopExternalVideoStream()
         await controller.stopExternalVideoStream()
         XCTAssertFalse(controller.hasAudio)
@@ -59,7 +59,7 @@ final class ExternalVideoControllerTests: XCTestCase {
         XCTAssertEqual(resolved.width % 4, 0)
         XCTAssertEqual(resolved.height % 4, 0)
         XCTAssertEqual(stream.videoTrack?.videoFormat, resolved)
-        XCTAssertEqual(rtc.calls, [.useExternalVideoSource])
+        XCTAssertEqual(rtc.calls, [.preserveAudioSessionOnDisconnect, .useExternalVideoSource])
         XCTAssertNotNil(VideoRenderRegistry.binding(for: try XCTUnwrap(stream.videoTrack)))
         await controller.stopExternalVideoStream()
     }
