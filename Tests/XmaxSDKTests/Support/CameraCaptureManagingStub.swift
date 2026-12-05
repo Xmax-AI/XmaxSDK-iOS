@@ -15,6 +15,7 @@ import Foundation
 final class CameraCaptureManagingStub: CameraCaptureManaging, @unchecked Sendable {
     enum Call: Equatable {
         case start(VideoFormat, Int, CameraPosition?)
+        case setRotation(RealtimeCameraRotation)
         case updateOrientation(CameraOrientation, VideoFormat)
         case stop
     }
@@ -97,6 +98,21 @@ final class CameraCaptureManagingStub: CameraCaptureManaging, @unchecked Sendabl
 
     func updateOrientation(_ orientation: CameraOrientation, videoFormat: VideoFormat) async throws {
         lock.withLock { recordedCalls.append(.updateOrientation(orientation, videoFormat)) }
+    }
+
+    func setRotation(
+        _ rotation: RealtimeCameraRotation,
+        onApplied: @escaping @Sendable () -> Void
+    ) async throws {
+        try Task.checkCancellation()
+        try lock.withLock {
+            guard let options = storedOptions, frameListener != nil else {
+                throw XmaxError(code: .mediaError, message: "Camera capture is not running")
+            }
+            recordedCalls.append(.setRotation(rotation))
+            storedOptions = CaptureOptions(camera: options.camera, rotation: rotation, mirrored: options.mirrored)
+        }
+        onApplied()
     }
 
     var currentErrorListener: XmaxErrorListener? {

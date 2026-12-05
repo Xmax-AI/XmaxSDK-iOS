@@ -220,6 +220,35 @@ final class CameraCaptureManager: NSObject, CameraCaptureManaging, @unchecked Se
         }
     }
 
+    /// Changes the correction between frames on the capture queue.
+    func setRotation(
+        _ rotation: RealtimeCameraRotation,
+        onApplied: @escaping @Sendable () -> Void
+    ) async throws {
+        try Task.checkCancellation()
+        let update = RotationUpdate()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                captureQueue.async { [self] in
+                    guard !update.isCancelled else {
+                        continuation.resume(throwing: CancellationError())
+                        return
+                    }
+                    guard videoFormat != nil else {
+                        continuation.resume(throwing: Self.cameraError("Camera capture is not running"))
+                        return
+                    }
+
+                    self.rotation = rotation
+                    onApplied()
+                    continuation.resume()
+                }
+            }
+        } onCancel: {
+            update.cancel()
+        }
+    }
+
     /// Updates frame orientation and dimensions without changing capture frame rate.
     ///
     /// - Parameters:
@@ -342,6 +371,18 @@ extension CameraCaptureManager: AVCaptureVideoDataOutputSampleBufferDelegate {
 }
 
 private extension CameraCaptureManager {
+
+    /// Carries task cancellation to a rotation update waiting on the capture queue.
+    final class RotationUpdate: @unchecked Sendable {
+        private let lock = NSLock()
+        private var cancelled = false
+
+        var isCancelled: Bool { lock.withLock { cancelled } }
+
+        func cancel() {
+            lock.withLock { cancelled = true }
+        }
+    }
 
     /// Replaces the camera input and applies a format supporting the requested frame rate.
     ///

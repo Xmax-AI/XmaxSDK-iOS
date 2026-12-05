@@ -75,6 +75,12 @@ protocol CameraCaptureManaging: Sendable {
         errorListener: @escaping XmaxErrorListener
     ) async throws
 
+    /// Updates the correction on the capture queue and invokes onApplied before delivering the next frame.
+    func setRotation(
+        _ rotation: RealtimeCameraRotation,
+        onApplied: @escaping @Sendable () -> Void
+    ) async throws
+
     /// Updates frame orientation and dimensions without changing capture frame rate.
     ///
     /// - Parameters:

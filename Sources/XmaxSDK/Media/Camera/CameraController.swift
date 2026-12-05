@@ -68,7 +68,7 @@ final class CameraController: CameraControlling, @unchecked Sendable {
     /// Identifies RTC microphone capture across asynchronous route checks.
     private var microphoneCaptureID: UUID?
 
-    /// The queue serializing camera selection, format, and orientation updates.
+    /// The queue serializing changes to the camera and its capture settings.
     @MainActor private var captureUpdateTask: Task<Void, any Error>?
 
     /// The applied orientation used to resolve output dimensions.
@@ -404,6 +404,21 @@ final class CameraController: CameraControlling, @unchecked Sendable {
             try await replaceCapture(for: track, camera: camera, videoFormat: format)
         }
         return RealtimeMediaStream(id: StreamID.local.rawValue, videoTrack: track)
+    }
+
+    /// Applies the correction between frames and clears any pending preview frame at the old angle.
+    func setCameraRotation(rotation: RealtimeCameraRotation) async throws {
+        let track = try requireTrack()
+        try await updateCapture(for: track) { [self] _ in
+            guard stateLock.withLock({ self.rotation != rotation }) else { return }
+            try await captureManager.setRotation(rotation) { [self] in
+                stateLock.withLock {
+                    guard activeTrack === track else { return }
+                    preview?.dispatcher.reset()
+                    self.rotation = rotation
+                }
+            }
+        }
     }
 
     /// Updates capture orientation and track dimensions for the window.

@@ -2571,6 +2571,70 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         await manager.close()
     }
 
+    func testCameraRotationPreservesPreviewAndActiveGeneration() async throws {
+        let capture = CameraCaptureManagingStub()
+        let components = makeComponents(captureManager: capture, cameraMediaService: MediaService(model: .x2_1))
+        let manager: any XmaxRealtimeManaging = components.manager
+
+        do {
+            try await manager.setCameraRotation(rotation: .rotation90)
+            XCTFail("Expected rotation without an active camera to fail")
+        } catch {
+            XCTAssertEqual((error as? XmaxError)?.code, .invalidConfiguration)
+        }
+
+        let ready = expectation(description: "Camera is ready")
+        await manager.setStateListener { state in
+            if state.connectionState == .ready { ready.fulfill() }
+        }
+        let local = try await manager.createLocalCameraStream(rotation: .rotation90)
+        let track = try XCTUnwrap(local.videoTrack)
+        let format = track.videoFormat
+        let binding = try XCTUnwrap(VideoRenderRegistry.binding(for: track))
+        let view = XmaxRealtimeVideoView()
+        try binding.attach(to: view, contentMode: .fit)
+        try capture.emitFrame(CameraControllerTests.testFrame())
+        await fulfillment(of: [ready], timeout: 2)
+        await manager.setStateListener(nil)
+
+        let stateBeforeRotation = await manager.currentState
+        let previewCalls = capture.calls
+        try await manager.setCameraRotation(rotation: .rotation270)
+        let stateAfterRotation = await manager.currentState
+        XCTAssertEqual(stateAfterRotation, stateBeforeRotation)
+        XCTAssertEqual(capture.calls, previewCalls + [.setRotation(.rotation270)])
+        XCTAssertEqual(capture.options?.rotation, .rotation270)
+        XCTAssertEqual(track.videoFormat, format)
+
+        let rtc = components.rtcManager
+        let startup = Task {
+            try await manager.startGeneration(localStream: local, context: RealtimeContext(prompt: "prompt"))
+        }
+        await waitForEvent("start", rtcManager: rtc)
+        rtc.emitRemoteVideoAvailable(stream: RemoteStream(roomID: "room-id", userID: "bot-user"))
+        await waitForRemoteFrameListener(rtcManager: rtc)
+        try rtc.emitRemoteVideoFrame()
+        _ = try await startup.value
+        let generating = await manager.currentState
+        let rtcCalls = rtc.calls
+        let captureCalls = capture.calls
+
+        try await manager.setCameraRotation(rotation: .rotation0)
+
+        let afterReset = await manager.currentState
+        let cameraFormat = await manager.currentCameraFormat
+        let activeTrack = await components.mediaController.currentTrack
+        XCTAssertEqual(generating.connectionState, .generating)
+        XCTAssertEqual(afterReset, generating)
+        XCTAssertEqual(cameraFormat, format)
+        XCTAssertTrue(activeTrack === track)
+        XCTAssertNotNil(VideoRenderRegistry.binding(for: track))
+        XCTAssertEqual(capture.calls, captureCalls + [.setRotation(.rotation0)])
+        XCTAssertEqual(capture.options?.rotation, .rotation0)
+        XCTAssertEqual(rtc.calls, rtcCalls)
+        await manager.close()
+    }
+
     func testCameraRatioCreationUsesSelectedModelDimensions() async throws {
         let components = makeComponents(cameraMediaService: MediaService(model: .x2_1_flash), model: .x2_1_flash)
         let manager: any XmaxRealtimeManaging = components.manager

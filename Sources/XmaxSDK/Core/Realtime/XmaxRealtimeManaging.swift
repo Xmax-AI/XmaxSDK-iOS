@@ -60,6 +60,15 @@ public protocol XmaxRealtimeManaging: Sendable {
         videoFormat: RealtimeCameraRatio
     ) async throws
 
+    /// Applies a clockwise correction to the active camera's preview and generation input.
+    /// Subsequent frames use the corrected angle within the configured output dimensions.
+    /// The video track, preview binding, RTC connection, and generation task are retained.
+    ///
+    /// - Parameter rotation: The correction from automatic orientation. Use `.rotation0` to
+    ///   restore automatic orientation.
+    /// - Throws: An error if no camera is active or another operation prevents the update.
+    func setCameraRotation(rotation: RealtimeCameraRotation) async throws
+
     /// The applied uplink level, or `nil` before connection completes or after disconnection
     /// begins.
     var uplinkQualityLevel: RealtimeQualityLevel? {

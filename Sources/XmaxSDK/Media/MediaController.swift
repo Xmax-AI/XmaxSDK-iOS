@@ -423,6 +423,13 @@ actor MediaController: MediaControlling {
         try await cameraController.switchMicrophone(deviceId: deviceId)
     }
 
+    /// Applies a rotation correction to the active camera's subsequent frames.
+    func setCameraRotation(rotation: RealtimeCameraRotation) async throws {
+        try requireCameraSource()
+        try ensureNoOperationInProgress()
+        try await cameraController.setCameraRotation(rotation: rotation)
+    }
+
     private func requireCameraSource() throws {
         guard activeSource?.kind == .camera else {
             throw XmaxError(

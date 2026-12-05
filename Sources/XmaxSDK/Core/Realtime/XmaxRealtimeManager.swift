@@ -402,6 +402,15 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
         }
     }
 
+    /// Applies a rotation correction to the camera without restarting the current task.
+    func setCameraRotation(rotation: RealtimeCameraRotation) async throws {
+        try await lifecycleManager.run(kind: .configuration) { [self] token in
+            try token.ensureCurrent()
+            try await mediaController.setCameraRotation(rotation: rotation)
+            try token.ensureCurrent()
+        }
+    }
+
     /// Updates a ready, disconnected camera format while preserving stream and view bindings.
     ///
     /// - Parameter videoFormat: The supported camera dimensions, frame rate, and encoding settings.

@@ -79,6 +79,9 @@ protocol CameraControlling: Sendable {
     /// - Throws: An error if no camera is active, an operation conflicts, or switching fails.
     func switchCamera(_ selection: RealtimeCamera) async throws -> RealtimeMediaStream
 
+    /// Changes the rotation correction on the running camera.
+    func setCameraRotation(rotation: RealtimeCameraRotation) async throws
+
     /// Updates capture orientation and track dimensions for the window.
     ///
     /// - Parameter orientation: The requested window orientation.

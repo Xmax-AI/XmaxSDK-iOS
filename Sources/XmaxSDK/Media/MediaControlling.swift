@@ -92,6 +92,9 @@ protocol MediaControlling: Actor, InteractionControlling {
     /// Updates the active camera stream's microphone selection and verifies any live route change.
     func switchMicrophone(deviceId: String?) async throws
 
+    /// Applies a rotation correction to the active camera's subsequent frames.
+    func setCameraRotation(rotation: RealtimeCameraRotation) async throws
+
     /// Updates camera orientation and dimensions for the preview window.
     ///
     /// - Throws: An error if the model rejects the dimensions or capture configuration fails.

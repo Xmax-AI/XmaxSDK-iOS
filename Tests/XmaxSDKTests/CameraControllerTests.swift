@@ -119,6 +119,37 @@ final class CameraControllerTests: XCTestCase {
         XCTAssertEqual(route.currentID, "built-in")
     }
 
+    func testManualRotationIsAppliedInPlaceAndSurvivesCaptureChanges() async throws {
+        let capture = CameraCaptureManagingStub()
+        let controller = CameraController(
+            rtcManager: RtcManagingStub(), permissionManager: PermissionManagingStub(),
+            mediaService: MediaService(model: .x2_1), captureManager: capture
+        )
+        let initial = RealtimeModel.x2_1.defaultCameraVideoFormat
+        let local = try await controller.createLocalCameraStream(
+            videoFormat: initial,
+            configuration: .init(camera: .position(.front), rotation: .rotation90)
+        )
+        let track = try XCTUnwrap(local.videoTrack)
+        let initialCalls = capture.calls
+
+        try await controller.setCameraRotation(rotation: .rotation270)
+        try await controller.setCameraRotation(rotation: .rotation270)
+        XCTAssertEqual(capture.calls, initialCalls + [.setRotation(.rotation270)])
+        XCTAssertEqual(capture.options?.rotation, .rotation270)
+        XCTAssertEqual(track.videoFormat, initial)
+
+        let switched = try await controller.switchCamera(.position(.back))
+        XCTAssertTrue(switched.videoTrack === track)
+        XCTAssertEqual(capture.options?.rotation, .rotation270)
+        let changed = initial.resized(width: 1920, height: 1080)
+        try await controller.updateVideoFormat(changed)
+        XCTAssertEqual(capture.options?.rotation, .rotation270)
+        XCTAssertTrue(controller.currentTrack === track)
+        XCTAssertEqual(track.videoFormat, changed)
+        await controller.stopLocalCameraStream()
+    }
+
     func testUpdatingFormatWaitsForFirstFrameAndRetainsTheTrack() async throws {
         let waiting = expectation(description: "Replacement camera starts")
         let (firstFrame, captured) = AsyncStream<Void>.makeStream()

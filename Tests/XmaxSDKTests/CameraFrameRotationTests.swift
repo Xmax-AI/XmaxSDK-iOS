@@ -30,6 +30,27 @@ final class CameraFrameRotationTests: XCTestCase {
         XCTAssertEqual(mirrored.timestampUs, frame.timestampUs)
     }
 
+    func testManualRotationKeepsOutputDimensionsAndZeroRestoresAutomaticAngle() throws {
+        let buffer = try makePortraitBuffer()
+        let automatic = CameraOrientation.landscapeLeft.frameRotation
+        let corrected = try VideoFrameConverter.convert(
+            pixelBuffer: buffer, outputWidth: 4, outputHeight: 2,
+            rotation: RealtimeCameraRotation.rotation90.frameRotation(relativeTo: automatic, mirrored: false),
+            timestampUs: 123
+        )
+        let reset = try VideoFrameConverter.convert(
+            pixelBuffer: buffer, outputWidth: 4, outputHeight: 2,
+            rotation: RealtimeCameraRotation.rotation0.frameRotation(relativeTo: automatic, mirrored: false),
+            timestampUs: 124
+        )
+
+        XCTAssertEqual(corrected.format.width, 4)
+        XCTAssertEqual(corrected.format.height, 2)
+        XCTAssertEqual(corrected.format, reset.format)
+        XCTAssertNotEqual(corrected.planes[0].data, reset.planes[0].data)
+        XCTAssertEqual(reset.planes[0].data, Data([2, 4, 6, 8, 1, 3, 5, 7, 101, 201, 102, 202]))
+    }
+
     func testFixedPortraitFrameRotatesIntoEachWindowOrientation() throws {
         let buffer = try makePortraitBuffer()
         let cases: [(CameraOrientation, [UInt8], [UInt8])] = [
