@@ -591,6 +591,13 @@ final class StreamController: StreamControlling, RtcEventListener,
         }
     }
 
+    /// Whether local video and the expected audio are published in the current room.
+    func hasLocalPublication(includeAudio: Bool) -> Bool {
+        stateLock.withLock {
+            state.localVideoPublished && state.localAudioPublished == includeAudio
+        }
+    }
+
     /// Unpublishes the input while keeping the RTC room open.
     func unpublishLocalStream() throws {
         try operationLock.withLock {

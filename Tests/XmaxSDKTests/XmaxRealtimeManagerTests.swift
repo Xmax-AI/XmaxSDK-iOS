@@ -1616,6 +1616,20 @@ final class XmaxRealtimeManagerTests: XCTestCase {
             XCTAssertTrue(rtc.calls.contains(.unpublishLocalVideo))
             if source == .camera {
                 XCTAssertTrue(rtc.calls.contains(.unpublishLocalAudio))
+                XCTAssertTrue(rtc.calls.contains(.stopAudioCapture))
+
+                do {
+                    try await manager.startGeneration(context: RealtimeContext(prompt: "second"))
+                    XCTFail("Expected the unpublished input to require an explicit local stream")
+                } catch {
+                    XCTAssertEqual(error as? XmaxError, XmaxError(
+                        code: .invalidConfiguration,
+                        message: "Publish a local stream by passing it to startGeneration"
+                    ))
+                }
+                let stateAfterRejectedStart = await manager.currentState
+                XCTAssertEqual(stateAfterRejectedStart, stoppedState)
+                XCTAssertEqual(rtc.calls.filter { $0 == .publishLocalVideo }.count, 1)
             }
 
             let restart = Task {
@@ -1659,10 +1673,69 @@ final class XmaxRealtimeManagerTests: XCTestCase {
             let startEvent = try XCTUnwrap(decodedEvents(rtc).last { $0["event"] as? String == "start" })
             XCTAssertEqual(startEvent["uid"] as? String, restartedState.taskID)
             XCTAssertEqual(rtc.calls.filter { $0 == .publishLocalVideo }.count, 2)
+            if source == .camera {
+                let microphoneCalls = rtc.calls.filter {
+                    $0 == .startAudioCapture || $0 == .stopAudioCapture || $0 == .publishLocalAudio
+                }
+                XCTAssertEqual(microphoneCalls, [
+                    .startAudioCapture, .publishLocalAudio, .stopAudioCapture,
+                    .startAudioCapture, .publishLocalAudio
+                ])
+            }
             XCTAssertFalse(rtc.calls.contains(.leaveRoom))
             XCTAssertFalse(decodedEvents(rtc).contains { $0["event"] as? String == "change_condition" })
             await manager.close()
         }
+    }
+
+    func testStopGenerationCanKeepPublicationForContextOnlyRestart() async throws {
+        let components = makeComponents()
+        let manager: any XmaxRealtimeManaging = components.manager
+        let rtc = components.rtcManager
+        let local = try await manager.createLocalCameraStream(useMicrophone: true)
+        let bot = RemoteStream(roomID: "room-id", userID: "bot-user")
+        let first = Task {
+            try await manager.startGeneration(localStream: local, context: RealtimeContext(prompt: "first"))
+        }
+        await waitForEvent("start", rtcManager: rtc)
+        rtc.emitRemoteVideoAvailable(stream: bot)
+        await waitForRemoteFrameListener(rtcManager: rtc)
+        try rtc.emitRemoteVideoFrame()
+        _ = try await first.value
+        let firstState = await manager.currentState
+        let firstTaskID = try XCTUnwrap(firstState.taskID)
+
+        let stoppedTaskID = try await manager.stopGeneration(unpublishStream: false)
+        XCTAssertEqual(stoppedTaskID, firstTaskID)
+        XCTAssertNil(rtc.remoteVideoFrameListener)
+        let stoppedState = await manager.currentState
+        XCTAssertEqual(stoppedState.connectionState, .connected)
+        XCTAssertEqual(stoppedState.sessionID, firstState.sessionID)
+        XCTAssertNil(stoppedState.taskID)
+
+        rtc.emitRoomMessage(sender: bot.userID, message: #"{"event":"video_stopped","uid":"\#(firstTaskID)"}"#)
+        let restart = Task {
+            try await manager.startGeneration(context: RealtimeContext(prompt: "second"))
+        }
+        await waitForEventCount("start", count: 2, rtcManager: rtc)
+        await waitForRemoteFrameListener(rtcManager: rtc)
+        try rtc.emitRemoteVideoFrame()
+        try await restart.value
+
+        let restartedState = await manager.currentState
+        XCTAssertEqual(restartedState.sessionID, firstState.sessionID)
+        XCTAssertNotEqual(restartedState.taskID, firstTaskID)
+        let localPublicationCalls = rtc.calls.filter {
+            switch $0 {
+            case .publishLocalVideo, .publishLocalAudio, .unpublishLocalVideo, .unpublishLocalAudio,
+                    .startAudioCapture, .stopAudioCapture:
+                return true
+            default:
+                return false
+            }
+        }
+        XCTAssertEqual(localPublicationCalls, [.startAudioCapture, .publishLocalVideo, .publishLocalAudio])
+        await manager.close()
     }
 
     func testRoomListenerReportsVideoStoppedForAnInterruptedStartup() async throws {

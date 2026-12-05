@@ -160,6 +160,9 @@ protocol StreamControlling: Sendable {
     /// Publishes the local input and optional audio in the current room.
     func publishLocalStream(includeAudio: Bool) throws
 
+    /// Whether local video and the expected audio are published in the current room.
+    func hasLocalPublication(includeAudio: Bool) -> Bool
+
     /// Suspends local RTC publication while keeping the room and input open.
     func unpublishLocalStream() throws
 

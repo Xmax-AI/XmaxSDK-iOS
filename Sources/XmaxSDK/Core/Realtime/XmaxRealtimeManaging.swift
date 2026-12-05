@@ -393,18 +393,26 @@ public protocol XmaxRealtimeManaging: Sendable {
     /// closing completes.
     func close() async
 
-    /// Stops the current generation and unpublishes local audio and video. The RTC room and
-    /// local camera, video, image, or external stream stay open. Start generation again to
-    /// republish the input and create a new task in the same room. This call waits for local
-    /// cleanup and transmission of the stop signal. If the previous task had a result stream,
-    /// the next start waits for the service to confirm that task has stopped.
+    /// Stops generation, unpublishes local audio and video, and stops microphone capture.
+    /// Equivalent to `stopGeneration(unpublishStream: true)`.
+    /// - Returns: The last task stopped in the retained room, or `nil` if no such task exists.
+    /// - Throws: An error if generation or publication cleanup fails.
+    @discardableResult
+    func stopGeneration() async throws -> String?
+
+    /// Stops the current generation while preserving the RTC room and local preview.
+    /// This call waits for local cleanup and transmission of the stop signal. If the previous
+    /// task had a result stream, the next start waits for the service to confirm it has stopped.
     ///
     /// A pending generation is cancelled. If it was still joining, the incomplete connection is
     /// cancelled. A call without a connection or pending generation has no effect.
+    /// - Parameter unpublishStream: Stops local audio and video publication and microphone capture
+    ///   when `true`. Pass the local stream to `startGeneration` to publish it again in the same room.
+    ///   When `false`, the current publication and microphone are retained.
     /// - Returns: The last task stopped in the retained room, or `nil` if no such task exists.
-    /// - Throws: An error if stopping, unpublishing, or clearing the local result fails.
+    /// - Throws: An error if generation or publication cleanup fails.
     @discardableResult
-    func stopGeneration() async throws -> String?
+    func stopGeneration(unpublishStream: Bool) async throws -> String?
 
     /// Starts generation or updates conditions for the active task.
     ///
@@ -413,6 +421,7 @@ public protocol XmaxRealtimeManaging: Sendable {
     /// Disconnecting or closing cancels pending requests without restarting generation afterward.
     /// The request has 30 seconds to confirm the first result frame or send an update to the active task.
     /// The budget includes waiting for a previous request, connecting, and publishing local media.
+    /// If local media is unpublished, use the overload that accepts `localStream` to publish it again.
     ///
     /// - Parameters:
     ///   - context: The generation conditions. Required for the first request; `nil` reuses cached
@@ -428,7 +437,8 @@ public protocol XmaxRealtimeManaging: Sendable {
     /// Connects the current local stream if needed and starts generation.
     ///
     /// Local video file playback continues during connection and generation. An existing connection
-    /// is reused. Bind the returned remote stream to a realtime video view to display results.
+    /// is reused and the input is published again if needed. Bind the returned remote stream to a
+    /// realtime video view to display results.
     /// This overload uses the same request-replacement behavior as `startGeneration(context:faceRestoration:)`.
     /// It shares the same 30-second startup deadline.
     ///

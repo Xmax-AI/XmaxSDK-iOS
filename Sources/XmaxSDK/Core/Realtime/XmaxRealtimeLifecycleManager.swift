@@ -461,8 +461,9 @@ actor XmaxRealtimeLifecycleManager {
         await task?.value
     }
 
-    /// Cancels the active generation operation and waits for its publication cleanup.
-    func stopGeneration() async throws -> String? {
+    /// Cancels the active generation operation and waits for the requested cleanup.
+    /// - Parameter unpublishStream: Whether to also stop the local publication and microphone.
+    func stopGeneration(unpublishStream: Bool) async throws -> String? {
         if let termination, !termination.target.retainsConnection {
             await termination.task.value
             return nil
@@ -472,7 +473,7 @@ actor XmaxRealtimeLifecycleManager {
         case .connecting where activeOperation?.generationRequest != nil:
             await disconnect()
         case .connected, .generating:
-            let pending = await requestTermination(.publication)
+            let pending = await requestTermination(unpublishStream ? .publication : .generation)
             await pending.task.value
             if let error = pending.cleanupError {
                 throw error

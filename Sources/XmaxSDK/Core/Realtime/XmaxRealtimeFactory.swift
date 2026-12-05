@@ -198,40 +198,48 @@ enum XmaxRealtimeFactory {
                 await connectionManager.startHeartbeat(sessionID: sessionID)
             },
             cleanup: { scope, taskID in
-                if scope == .publication {
-                    let publication = Result { try streamController.unpublishLocalStream() }
+                if scope.retainsConnection {
                     var stopError: XmaxError?
+
+                    if scope == .publication {
+                        do {
+                            try streamController.unpublishLocalStream()
+                        } catch {
+                            stopError = XmaxError.from(error)
+                        }
+                        do {
+                            try await mediaController.stopMicrophoneCapture()
+                        } catch {
+                            stopError = stopError ?? XmaxError.from(error)
+                        }
+                    }
+
                     do {
                         try await generationManager.stop(taskID: taskID)
-                        try await renderController.setRemoteStream(nil)
-                        try publication.get()
                     } catch {
-                        stopError = XmaxError.from(error)
+                        stopError = stopError ?? XmaxError.from(error)
+                    }
+                    do {
+                        try await renderController.setRemoteStream(nil)
+                    } catch {
+                        stopError = stopError ?? XmaxError.from(error)
                     }
                     await mediaController.setLocalAudioPreviewMuted(false)
-                    return XmaxRealtimeLifecycleManager.CleanupResult(
-                        sessionID: await connectionManager.currentSessionID,
-                        hasLocalMedia: await mediaController.currentTrack != nil,
-                        error: stopError,
-                        stoppedTaskID: streamController.lastStoppedTaskID
-                    )
-                }
 
-                if scope == .generation {
-                    do {
-                        try await generationManager.stop(taskID: taskID)
-                    } catch {
+                    if let stopError {
                         XmaxLogger.realtime.error(
                             message: """
                                 停止实时生成失败 (Failed to Stop Realtime Generation)
-                                └─ \(XmaxLogger.localized("原因：", "Reason: "))\((error as NSError).localizedDescription)
+                                └─ \(XmaxLogger.localized("原因：", "Reason: "))\(stopError.localizedDescription)
                                 """
                         )
                     }
 
                     return XmaxRealtimeLifecycleManager.CleanupResult(
                         sessionID: await connectionManager.currentSessionID,
-                        hasLocalMedia: await mediaController.currentTrack != nil
+                        hasLocalMedia: await mediaController.currentTrack != nil,
+                        error: stopError,
+                        stoppedTaskID: streamController.lastStoppedTaskID
                     )
                 }
 

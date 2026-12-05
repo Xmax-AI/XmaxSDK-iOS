@@ -768,7 +768,12 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
 
     @discardableResult
     func stopGeneration() async throws -> String? {
-        try await lifecycleManager.stopGeneration()
+        try await stopGeneration(unpublishStream: true)
+    }
+
+    @discardableResult
+    func stopGeneration(unpublishStream: Bool) async throws -> String? {
+        try await lifecycleManager.stopGeneration(unpublishStream: unpublishStream)
     }
 
     /// Starts generation or updates conditions for the active task.
@@ -846,6 +851,7 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
             try await performStartGeneration(
                 context: context,
                 faceRestoration: faceRestoration,
+                publishIfNeeded: true,
                 token: token
             )
             return remoteStream
@@ -858,6 +864,7 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
     ///   - context: The requested conditions, or `nil` to reuse the most recent successful
     ///     conditions.
     ///   - faceRestoration: Whether to restore the original face.
+    ///   - publishIfNeeded: Whether the caller supplied a local stream to publish if needed.
     ///   - token: The token used to verify that the current operation remains valid.
     ///
     /// - Throws: An error if the connection or conditions are invalid, the operation is cancelled,
@@ -865,6 +872,7 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
     private func performStartGeneration(
         context: RealtimeContext?,
         faceRestoration: Bool,
+        publishIfNeeded: Bool = false,
         token: XmaxRealtimeLifecycleManager.Token
     ) async throws {
         try token.ensureCurrent()
@@ -879,6 +887,16 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
             throw XmaxError(
                 code: .rtcError,
                 message: "Realtime connection is not open"
+            )
+        }
+
+        let includeAudio = await mediaController.hasAudio
+        try token.ensureCurrent()
+        let needsPublication = !streamController.hasLocalPublication(includeAudio: includeAudio)
+        guard publishIfNeeded || !needsPublication else {
+            throw XmaxError(
+                code: .invalidConfiguration,
+                message: "Publish a local stream by passing it to startGeneration"
             )
         }
 
@@ -913,9 +931,18 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
 
         do {
             await mediaController.setLocalAudioPreviewMuted(true)
-            let includeAudio = await mediaController.hasAudio
             try token.ensureCurrent()
-            try streamController.publishLocalStream(includeAudio: includeAudio)
+            if needsPublication {
+                try streamController.unpublishLocalStream()
+                do {
+                    try await mediaController.startMicrophoneCapture()
+                    try token.ensureCurrent()
+                    try streamController.publishLocalStream(includeAudio: includeAudio)
+                } catch {
+                    try? await mediaController.stopMicrophoneCapture()
+                    throw error
+                }
+            }
             let taskID = try await generationManager.start(
                 videoFormat: videoFormat,
                 targetSize: await connectionManager.currentTargetSize,
