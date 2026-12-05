@@ -48,7 +48,7 @@ final class CameraControllerTests: XCTestCase {
         let waiting = expectation(description: "Replacement camera starts")
         let (firstFrame, captured) = AsyncStream<Void>.makeStream()
         defer { captured.finish() }
-        let capture = CameraCaptureManagingStub(startHandler: { format in
+        let capture = CameraCaptureManagingStub(startHandler: { format, _ in
             guard format.width == 1920 else { return }
             waiting.fulfill()
             var iterator = firstFrame.makeAsyncIterator()
@@ -161,7 +161,7 @@ final class CameraControllerTests: XCTestCase {
 
     func testFailedCaptureUpdateRestoresPreviousCaptureAndTrack() async throws {
         let firstFrameError = XmaxError(code: .mediaError, message: "Timed out waiting for the first camera frame")
-        let capture = CameraCaptureManagingStub(startHandler: { format in
+        let capture = CameraCaptureManagingStub(startHandler: { format, _ in
             if format.width == 1920 { throw firstFrameError }
         })
         let controller = CameraController(
@@ -197,7 +197,7 @@ final class CameraControllerTests: XCTestCase {
         let waiting = expectation(description: "Replacement waits for its first frame")
         let (firstFrame, captured) = AsyncStream<Void>.makeStream()
         defer { captured.finish() }
-        let capture = CameraCaptureManagingStub(startHandler: { format in
+        let capture = CameraCaptureManagingStub(startHandler: { format, _ in
             guard format.width == 1920 else { return }
             waiting.fulfill()
             var iterator = firstFrame.makeAsyncIterator()
@@ -395,38 +395,69 @@ final class CameraControllerTests: XCTestCase {
         XCTAssertEqual(capture.calls.last, .stop)
     }
 
-    func testSwitchCameraPreservesTrackAndUpdatesMirror() async throws {
-        let capture = CameraCaptureManagingStub()
-        let rtc = RtcManagingStub()
-        let controller = makeManager(rtcManager: rtc, captureManager: capture)
+    func testSwitchCameraWaitsForNewLensAndPreservesTrack() async throws {
+        let waiting = expectation(description: "Replacement camera starts")
+        let (firstFrame, captured) = AsyncStream<Void>.makeStream()
+        defer { captured.finish() }
+        let capture = CameraCaptureManagingStub(startHandler: { _, camera in
+            guard camera.id == "back" else { return }
+            waiting.fulfill()
+            var iterator = firstFrame.makeAsyncIterator()
+            guard await iterator.next() != nil else { throw CancellationError() }
+        })
+        let controller = makeManager(captureManager: capture)
+        let format = RealtimeVideoFormat(width: 1024, height: 768, fps: 30)
         let original = try await controller.createLocalCameraStream(
-            videoFormat: RealtimeVideoFormat(width: 1024, height: 768, fps: 30),
-            configuration: .init(camera: .position(.front))
+            videoFormat: format,
+            configuration: .init(camera: .position(.front), rotation: .rotation90)
         )
-        let switched = try await controller.switchCamera()
-        XCTAssertTrue(original.videoTrack === switched.videoTrack)
-        XCTAssertEqual(switched.videoTrack?.position, .back)
-        XCTAssertEqual(capture.calls.last, .switchCamera(.back))
+        let track = try XCTUnwrap(original.videoTrack)
+        let switching = Task { try await controller.switchCamera(.position(.back)) }
+        await fulfillment(of: [waiting], timeout: 2)
+        XCTAssertEqual(track.cameraDevice?.id, "front")
+        try capture.emitFrame(Self.testFrame())
+        captured.yield(())
+
+        let switched = try await switching.value
+        XCTAssertTrue(track === switched.videoTrack)
+        XCTAssertEqual(track.cameraDevice?.id, "back")
+        XCTAssertEqual(track.videoFormat, format)
         XCTAssertEqual(capture.options?.mirrored, false)
+        XCTAssertEqual(capture.options?.rotation, .rotation90)
+        let output = try VideoFormat(width: 1024, height: 768, pixelFormat: .nv12)
+        XCTAssertEqual(capture.calls, [.start(output, 30, .front), .stop, .start(output, 30, .back)])
         await controller.stopLocalCameraStream()
     }
 
-    func testFailedCameraSwitchPreservesTrackPosition() async throws {
-        let capture = CameraCaptureManagingStub(switchError: XmaxError(code: .mediaError, message: "Switch failed"))
-        let rtc = RtcManagingStub()
-        let controller = makeManager(rtcManager: rtc, captureManager: capture)
+    func testFailedCameraSwitchRestoresOriginalLens() async throws {
+        let timeout = XmaxError(code: .mediaError, message: "Timed out waiting for the first camera frame")
+        let capture = CameraCaptureManagingStub(startHandler: { _, camera in
+            if camera.id == "back" { throw timeout }
+        })
+        let controller = makeManager(captureManager: capture)
+        let format = RealtimeVideoFormat(width: 1024, height: 768, fps: 30)
         let original = try await controller.createLocalCameraStream(
-            videoFormat: RealtimeVideoFormat(width: 1024, height: 768, fps: 30),
+            videoFormat: format,
             configuration: .init(camera: .position(.front))
         )
+        let track = try XCTUnwrap(original.videoTrack)
+
         do {
-            _ = try await controller.switchCamera()
+            _ = try await controller.switchCamera(.device(id: "back"))
             XCTFail("Expected switch failure")
         } catch {
-            XCTAssertEqual((error as? XmaxError)?.code, .mediaError)
+            XCTAssertEqual(error as? XmaxError, timeout)
         }
-        XCTAssertEqual(original.videoTrack?.position, .front)
+
+        XCTAssertTrue(track === controller.currentTrack)
+        XCTAssertEqual(track.cameraDevice?.id, "front")
+        XCTAssertEqual(track.videoFormat, format)
+        XCTAssertEqual(capture.options?.camera.id, "front")
         XCTAssertEqual(capture.options?.mirrored, true)
+        let output = try VideoFormat(width: 1024, height: 768, pixelFormat: .nv12)
+        XCTAssertEqual(capture.calls, [
+            .start(output, 30, .front), .stop, .start(output, 30, .back), .stop, .start(output, 30, .front)
+        ])
         await controller.stopLocalCameraStream()
     }
 
@@ -589,7 +620,7 @@ extension CameraControllerTests {
         try controller.stopMicrophoneCapture()
         try controller.stopMicrophoneCapture()
         try controller.startMicrophoneCapture()
-        _ = try await controller.switchCamera()
+        _ = try await controller.switchCamera(.position(.back))
         await controller.stopLocalCameraStream()
 
         XCTAssertEqual(

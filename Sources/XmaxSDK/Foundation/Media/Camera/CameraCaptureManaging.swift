@@ -75,18 +75,6 @@ protocol CameraCaptureManaging: Sendable {
         errorListener: @escaping XmaxErrorListener
     ) async throws
 
-    /// Switches cameras while retaining output dimensions and frame rate.
-    ///
-    /// - Parameters:
-    ///   - camera: The resolved camera device.
-    ///   - mirrored: Whether to mirror the final video pixels horizontally.
-    ///
-    /// - Throws: An error if the camera is unavailable or switching fails.
-    func switchCamera(
-        to camera: CameraDevice,
-        mirrored: Bool
-    ) async throws
-
     /// Updates frame orientation and dimensions without changing capture frame rate.
     ///
     /// - Parameters:

@@ -15,15 +15,13 @@ import Foundation
 final class CameraCaptureManagingStub: CameraCaptureManaging, @unchecked Sendable {
     enum Call: Equatable {
         case start(VideoFormat, Int, CameraPosition?)
-        case switchCamera(CameraPosition?)
         case updateOrientation(CameraOrientation, VideoFormat)
         case stop
     }
 
     // 测试配置
     let startError: (any Error)?
-    let switchError: (any Error)?
-    private let startHandler: (@Sendable (VideoFormat) async throws -> Void)?
+    private let startHandler: (@Sendable (VideoFormat, CameraDevice) async throws -> Void)?
     private let devices: [CameraDevice]
 
     struct CaptureOptions: Equatable {
@@ -41,15 +39,13 @@ final class CameraCaptureManagingStub: CameraCaptureManaging, @unchecked Sendabl
 
     init(
         startError: (any Error)? = nil,
-        switchError: (any Error)? = nil,
-        startHandler: (@Sendable (VideoFormat) async throws -> Void)? = nil,
+        startHandler: (@Sendable (VideoFormat, CameraDevice) async throws -> Void)? = nil,
         devices: [CameraDevice] = [
             CameraDevice(id: "front", name: "Front", position: .front, isExternal: false),
             CameraDevice(id: "back", name: "Back", position: .back, isExternal: false)
         ]
     ) {
         self.startError = startError
-        self.switchError = switchError
         self.startHandler = startHandler
         self.devices = devices
     }
@@ -88,15 +84,7 @@ final class CameraCaptureManagingStub: CameraCaptureManaging, @unchecked Sendabl
             self.errorListener = errorListener
         }
         if let startError { throw startError }
-        try await startHandler?(videoFormat)
-    }
-
-    func switchCamera(to camera: CameraDevice, mirrored: Bool) async throws {
-        lock.withLock { recordedCalls.append(.switchCamera(camera.position)) }
-        if let switchError { throw switchError }
-        lock.withLock {
-            storedOptions = CaptureOptions(camera: camera, rotation: storedOptions?.rotation ?? .rotation0, mirrored: mirrored)
-        }
+        try await startHandler?(videoFormat, camera)
     }
 
     func stop() async {

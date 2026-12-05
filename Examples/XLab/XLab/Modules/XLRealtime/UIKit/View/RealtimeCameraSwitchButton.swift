@@ -43,7 +43,7 @@ final class RealtimeCameraActionBar: UIView {
         button.accessibilityLabel = XLLocalization.text("realtime.flipCamera")
         button.addTarget(
             self,
-            action: #selector(switchCamera),
+            action: #selector(toggleCamera),
             for: .touchUpInside
         )
         return button
@@ -144,7 +144,7 @@ final class RealtimeCameraActionBar: UIView {
             : XLLocalization.text("common.disabled")
     }
 
-    @objc private func switchCamera() {
+    @objc private func toggleCamera() {
         onSwitchCamera?()
     }
 

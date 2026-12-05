@@ -1019,7 +1019,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         let stream = try await manager.createLocalCameraStream(
             videoFormat: videoFormat
         )
-        let switchedStream = try await manager.switchCamera()
+        let switchedStream = try await manager.toggleCamera()
         try await manager.stopLocalCameraStream()
 
         XCTAssertEqual(manager.options.model, .x2_1)
@@ -1272,19 +1272,57 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         XCTAssertEqual(lifecycle.destroyCount, 2)
     }
 
-    func testConnectedIdleCameraSwitchKeepsConnection() async throws {
-        let components = makeComponents()
-        let localStream = try await components.manager.createLocalCameraStream(
-            videoFormat: videoFormat,
-            camera: .position(.front)
-        )
-        try await components.manager.setRemoteAudioVolume(0.35)
-        _ = try await components.manager.connect(localStream: localStream)
+    func testExplicitCameraSwitchRequiresReadyPreviewOrIdleConnection() async throws {
+        let front = CameraDevice(id: "front", name: "Front", position: .front, isExternal: false)
+        let back = CameraDevice(id: "back", name: "Back", position: .back, isExternal: false)
+        let telephoto = CameraDevice(id: "telephoto", name: "Telephoto", position: .back, isExternal: false)
+        let external = CameraDevice(id: "usb", name: "USB", position: nil, isExternal: true)
+        let capture = CameraCaptureManagingStub(devices: [front, back, telephoto, external])
+        let components = makeComponents(captureManager: capture)
+        let manager: any XmaxRealtimeManaging = components.manager
+        let ready = expectation(description: "Camera is ready")
+        await manager.setStateListener { state in
+            if state.connectionState == .ready { ready.fulfill() }
+        }
+        let localStream = try await manager.createLocalCameraStream(videoFormat: videoFormat)
+        let track = try XCTUnwrap(localStream.videoTrack)
+        let format = track.videoFormat
+        let preparingCalls = capture.calls
 
-        let switchedStream = try await components.manager.switchCamera()
+        do {
+            _ = try await manager.switchCamera(deviceId: external.id)
+            XCTFail("Expected a device switch while preparing to fail")
+        } catch {
+            XCTAssertEqual((error as? XmaxError)?.code, .operationNotAllowed)
+        }
+        XCTAssertEqual(capture.calls, preparingCalls)
 
-        XCTAssertEqual(switchedStream.videoTrack?.position, .back)
-        let switchedVolume = await components.manager.remoteAudioVolume
+        let view = XmaxRealtimeVideoView()
+        let binding = try XCTUnwrap(VideoRenderRegistry.binding(for: track))
+        try binding.attach(to: view, contentMode: .fit)
+        try capture.emitFrame(CameraControllerTests.testFrame())
+        await fulfillment(of: [ready], timeout: 2)
+        await manager.setStateListener(nil)
+
+        let previewStream = try await manager.switchCamera(deviceId: external.id)
+        XCTAssertTrue(previewStream.videoTrack === track)
+        XCTAssertEqual(track.cameraDevice, external)
+        XCTAssertEqual(track.videoFormat, format)
+        let previewCalls = capture.calls
+        _ = try await manager.switchCamera(deviceId: external.id)
+        XCTAssertEqual(capture.calls, previewCalls)
+
+        try await manager.setRemoteAudioVolume(0.35)
+        _ = try await manager.connect(localStream: previewStream)
+        let connected = await manager.currentState
+        let switchedStream = try await manager.switchCamera(deviceId: telephoto.id)
+
+        XCTAssertTrue(switchedStream.videoTrack === track)
+        XCTAssertEqual(track.cameraDevice, telephoto)
+        XCTAssertEqual(track.videoFormat, format)
+        let stateAfterSwitch = await manager.currentState
+        XCTAssertEqual(stateAfterSwitch, connected)
+        let switchedVolume = await manager.remoteAudioVolume
         XCTAssertEqual(switchedVolume, 0.35)
         XCTAssertEqual(
             components.rtcManager.calls.filter {
@@ -1295,12 +1333,10 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         )
         XCTAssertFalse(components.rtcManager.calls.contains(.leaveRoom))
         XCTAssertTrue(decodedEvents(components.rtcManager).isEmpty)
-
-        await components.manager.disconnect()
-        try await components.manager.stopLocalCameraStream()
+        await manager.close()
     }
 
-    func testCameraSwitchIsRejectedWhileGenerationIsStarting() async throws {
+    func testCameraToggleIsRejectedWhileGenerationIsStarting() async throws {
         let components = makeComponents()
         let localStream = try await components.manager.createLocalCameraStream(
             videoFormat: videoFormat,
@@ -1314,8 +1350,9 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         }
         await waitForEvent("start", rtcManager: components.rtcManager)
 
+        let captureCalls = components.captureManager.calls
         do {
-            _ = try await components.manager.switchCamera()
+            _ = try await components.manager.toggleCamera()
             XCTFail("Expected camera switching to be rejected")
         } catch {
             XCTAssertEqual(
@@ -1327,9 +1364,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
                 )
             )
         }
-        XCTAssertFalse(components.captureManager.calls.contains(
-            .switchCamera(.back)
-        ))
+        XCTAssertEqual(components.captureManager.calls, captureCalls)
 
         let taskID = try XCTUnwrap(
             decodedEvents(components.rtcManager).first {
@@ -1348,7 +1383,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         try await components.manager.stopLocalCameraStream()
     }
 
-    func testGeneratingCameraSwitchRestartsWithoutReconnect() async throws {
+    func testGeneratingCameraToggleRestartsWithoutReconnect() async throws {
         let components = makeComponents()
         let localStream = try await components.manager.createLocalCameraStream(
             videoFormat: videoFormat,
@@ -1376,9 +1411,20 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         await waitForRemoteFrameListener(rtcManager: components.rtcManager)
         try components.rtcManager.emitRemoteVideoFrame()
         try await firstStartTask.value
+        let initialState = await components.manager.currentState
+        let captureCalls = components.captureManager.calls
+
+        do {
+            _ = try await components.manager.switchCamera(deviceId: "back")
+            XCTFail("Expected a device switch during generation to fail")
+        } catch {
+            XCTAssertEqual((error as? XmaxError)?.code, .operationNotAllowed)
+        }
+        XCTAssertEqual(components.captureManager.calls, captureCalls)
+        XCTAssertFalse(decodedEvents(components.rtcManager).contains { $0["event"] as? String == "stop" })
 
         let switchTask = Task {
-            try await components.manager.switchCamera()
+            try await components.manager.toggleCamera()
         }
         try await Task.sleep(nanoseconds: 100_000_000)
         XCTAssertEqual(
@@ -1420,6 +1466,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         XCTAssertEqual(switchedStream.videoTrack?.position, .back)
         XCTAssertEqual(state.connectionState, .generating)
         XCTAssertEqual(state.taskID, restartedTaskID)
+        XCTAssertEqual(state.sessionID, initialState.sessionID)
         XCTAssertEqual(
             components.sessionService.calls.filter { $0 == .startHeartbeat("session-id") }.count,
             1
@@ -1453,6 +1500,42 @@ final class XmaxRealtimeManagerTests: XCTestCase {
 
         await components.manager.disconnect()
         try await components.manager.stopLocalCameraStream()
+    }
+
+    func testExternalCameraToggleIsRejectedBeforeStoppingGeneration() async throws {
+        let external = CameraDevice(id: "usb", name: "USB", position: .front, isExternal: true)
+        let back = CameraDevice(id: "back", name: "Back", position: .back, isExternal: false)
+        let capture = CameraCaptureManagingStub(devices: [external, back])
+        let components = makeComponents(captureManager: capture)
+        let manager: any XmaxRealtimeManaging = components.manager
+        let stream = try await manager.createLocalCameraStream(camera: .device(id: external.id))
+        let rtc = components.rtcManager
+        let startup = Task {
+            try await manager.startGeneration(localStream: stream, context: RealtimeContext(prompt: "prompt"))
+        }
+        await waitForEvent("start", rtcManager: rtc)
+        rtc.emitRemoteVideoAvailable(stream: RemoteStream(roomID: "room-id", userID: "bot-user"))
+        await waitForRemoteFrameListener(rtcManager: rtc)
+        try rtc.emitRemoteVideoFrame()
+        _ = try await startup.value
+        let initialState = await manager.currentState
+        let captureCalls = capture.calls
+
+        do {
+            _ = try await manager.toggleCamera()
+            XCTFail("Expected toggling an external camera to fail")
+        } catch {
+            XCTAssertEqual((error as? XmaxError)?.code, .operationNotAllowed)
+        }
+
+        let current = await manager.currentState
+        XCTAssertEqual(current, initialState)
+        XCTAssertEqual(current.connectionState, .generating)
+        XCTAssertEqual(stream.videoTrack?.cameraDevice, external)
+        XCTAssertEqual(capture.calls, captureCalls)
+        XCTAssertFalse(decodedEvents(rtc).contains { $0["event"] as? String == "stop" })
+        XCTAssertFalse(rtc.calls.contains(.leaveRoom))
+        await manager.close()
     }
 
     func testBothGenerationOverloadsReplaceStartupWithoutReconnecting() async throws {

@@ -83,12 +83,11 @@ protocol MediaControlling: Actor, InteractionControlling {
     /// unaffected.
     func stopLocalCameraStream() async
 
-    /// Switches the active camera position.
-    ///
-    /// - Returns: The local stream with its updated camera position.
-    ///
+    /// Switches the active camera while retaining its track and preview binding.
+    /// - Parameter selection: The target camera position or device ID.
+    /// - Returns: The local stream with its updated camera device.
     /// - Throws: An error if no camera is active, an operation conflicts, or switching fails.
-    func switchCamera() async throws -> RealtimeMediaStream
+    func switchCamera(_ selection: RealtimeCamera) async throws -> RealtimeMediaStream
 
     /// Updates camera orientation and dimensions for the preview window.
     ///

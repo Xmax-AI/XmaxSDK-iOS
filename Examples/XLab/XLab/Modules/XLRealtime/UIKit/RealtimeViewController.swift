@@ -178,7 +178,7 @@ final class RealtimeViewController: UIViewController, UIGestureRecognizerDelegat
         actionBar.isHidden = localInput != nil
         actionBar.setSwitchCameraEnabled(false)
         actionBar.onSwitchCamera = { [weak self] in
-            self?.switchCamera()
+            self?.toggleCamera()
         }
         actionBar.onOpenCameraFormat = { [weak self] sourceView in
             self?.presentCameraFormatMenu(from: sourceView)
@@ -1583,7 +1583,7 @@ final class RealtimeViewController: UIViewController, UIGestureRecognizerDelegat
         }
     }
 
-    private func switchCamera() {
+    private func toggleCamera() {
         guard localInput == nil,
               localMediaStream != nil else {
             return
@@ -1604,7 +1604,7 @@ final class RealtimeViewController: UIViewController, UIGestureRecognizerDelegat
                 previewView.setCameraSwitchTransitionActive(false)
                 cameraActionBar.setSwitchCameraEnabled(true)
             }
-            guard let stream = try? await realtimeManager.switchCamera(),
+            guard let stream = try? await realtimeManager.toggleCamera(),
                   !Task.isCancelled else {
                 return
             }

@@ -22,6 +22,9 @@ public enum XmaxErrorCode: String, CaseIterable, Sendable {
     /// The arguments, configuration, or lifecycle state do not permit the operation.
     case invalidConfiguration = "INVALID_CONFIGURATION"
 
+    /// The current lifecycle state or device does not support the requested operation.
+    case operationNotAllowed = "OPERATION_NOT_ALLOWED"
+
     /// An unexpected internal error.
     case internalError = "INTERNAL_ERROR"
 

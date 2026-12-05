@@ -204,64 +204,6 @@ final class CameraCaptureManager: NSObject, CameraCaptureManaging, @unchecked Se
         }
     }
 
-    /// Switches cameras while retaining output dimensions and frame rate.
-    ///
-    /// - Parameters:
-    ///   - camera: The resolved camera device.
-    ///   - mirrored: Whether to mirror the final video pixels horizontally.
-    ///
-    /// - Throws: An error if the camera is unavailable or switching fails.
-    func switchCamera(
-        to camera: CameraDevice,
-        mirrored: Bool
-    ) async throws {
-        try Task.checkCancellation()
-
-        try await withCheckedThrowingContinuation {
-            (continuation: CheckedContinuation<Void, any Error>) in
-            captureQueue.async { [self] in
-                do {
-                    guard videoFormat != nil else {
-                        throw Self.cameraError("Camera capture is not running")
-                    }
-
-                    session.beginConfiguration()
-                    defer {
-                        session.commitConfiguration()
-                    }
-
-                    let previousInput = input
-
-                    do {
-                        try replaceInput(camera: camera)
-                        try configureConnection()
-                        self.mirrored = mirrored
-                    } catch {
-                        if let input {
-                            session.removeInput(input)
-                        }
-                        input = nil
-
-                        if let previousInput, session.canAddInput(previousInput) {
-                            session.addInput(previousInput)
-                            input = previousInput
-                            try? configureConnection()
-                        }
-
-                        throw error
-                    }
-
-                    continuation.resume()
-                } catch {
-                    continuation.resume(
-                        throwing: error as? XmaxError
-                            ?? Self.cameraError(error.localizedDescription)
-                    )
-                }
-            }
-        }
-    }
-
     /// Stops capture and waits for pending frames before releasing the device.
     func stop() async {
         await stopCapture(ownedBy: nil)

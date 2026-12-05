@@ -406,20 +406,19 @@ actor MediaController: MediaControlling {
         await videoController?.setLocalAudioVolume(volume)
     }
 
-    /// Switches the active camera position.
-    ///
-    /// - Returns: The local stream with its updated camera position.
-    ///
+    /// Switches the active camera while retaining its track and preview binding.
+    /// - Parameter selection: The target camera position or device ID.
+    /// - Returns: The local stream with its updated camera device.
     /// - Throws: An error if no camera is active, an operation conflicts, or switching fails.
-    func switchCamera() async throws -> RealtimeMediaStream {
+    func switchCamera(_ selection: RealtimeCamera) async throws -> RealtimeMediaStream {
         guard activeSource?.kind == .camera else {
             throw XmaxError(
-                code: .rtcError,
-                message: "Local camera preview is not started"
+                code: .invalidConfiguration,
+                message: "The current local media source is not a camera"
             )
         }
         try ensureNoOperationInProgress()
-        return try await cameraController.switchCamera()
+        return try await cameraController.switchCamera(selection)
     }
 
     /// Updates camera orientation and dimensions for the preview window.

@@ -470,53 +470,22 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
         }
     }
 
-    /// Switches between the front and rear cameras.
-    ///
-    /// During generation, XmaxSDK stops the current task, switches cameras, and resumes with cached
-    /// conditions. The RTC connection remains open. Switching is unavailable while connection or
-    /// generation startup is in progress.
-    ///
-    /// - Returns: The local stream with its existing video track and updated camera position.
-    ///
-    /// - Throws: An error if no camera stream exists, realtime startup is in progress, or camera
-    ///   switching or generation restart fails.
-    func switchCamera() async throws -> RealtimeMediaStream {
-        let current = await lifecycleManager.currentState
-        guard current.connectionState != .connecting, current.connectionState != .disconnecting else {
-            throw await reportError(
-                XmaxError(
-                    code: .invalidConfiguration,
-                    message: "Camera switching is unavailable while realtime is transitioning"
-                )
-            )
-        }
-
-        guard current.connectionState == .generating || !streamController.hasGenerationTask else {
-            throw await reportError(
-                XmaxError(
-                    code: .invalidConfiguration,
-                    message: "Camera switching is unavailable while realtime generation is starting"
-                )
-            )
+    /// Toggles between built-in cameras and resumes any active generation in the same room.
+    func toggleCamera() async throws -> RealtimeMediaStream {
+        do {
+            _ = try await cameraToggleTarget()
+            try validateCameraToggle(state: await lifecycleManager.currentState.connectionState)
+        } catch {
+            throw await reportError(error)
         }
 
         return try await lifecycleManager.run(kind: .cameraSwitch) { [self] token in
+            let target = try await cameraToggleTarget()
             let current = await lifecycleManager.currentState
-            guard current.connectionState != .connecting, current.connectionState != .disconnecting else {
-                throw XmaxError(
-                    code: .invalidConfiguration,
-                    message: "Camera switching is unavailable while realtime is transitioning"
-                )
-            }
+            try validateCameraToggle(state: current.connectionState)
+            try token.ensureCurrent()
 
             let wasGenerating = current.connectionState == .generating
-            guard wasGenerating || !streamController.hasGenerationTask else {
-                throw XmaxError(
-                    code: .invalidConfiguration,
-                    message: "Camera switching is unavailable while realtime generation is starting"
-                )
-            }
-
             if wasGenerating {
                 token.setFailureScope(.connection)
                 try await generationManager.stop(taskID: current.taskID ?? "")
@@ -530,7 +499,7 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
                 )
             }
 
-            let stream = try await mediaController.switchCamera()
+            let stream = try await mediaController.switchCamera(.position(target))
             try token.ensureCurrent()
             try await connectionManager.reconcileFrameInterpolation(
                 for: stream.videoTrack?.videoFormat
@@ -546,6 +515,53 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
             }
 
             return stream
+        }
+    }
+
+    /// Switches to a specific device while previewing or connected without an active generation.
+    func switchCamera(deviceId: String) async throws -> RealtimeMediaStream {
+        try await lifecycleManager.run(kind: .configuration) { [self] token in
+            let state = await lifecycleManager.currentState.connectionState
+            guard (state == .ready || state == .connected), !streamController.hasGenerationTask else {
+                throw XmaxError(
+                    code: .operationNotAllowed,
+                    message: "Wait for camera preview or stop generation before switching capture devices"
+                )
+            }
+
+            try token.ensureCurrent()
+            let stream = try await mediaController.switchCamera(.device(id: deviceId))
+            try token.ensureCurrent()
+            return stream
+        }
+    }
+
+    /// Resolves the opposite position before a toggle can stop generation.
+    private func cameraToggleTarget() async throws -> CameraPosition {
+        guard let camera = await mediaController.currentTrack?.cameraDevice,
+            !camera.isExternal, let position = camera.position
+        else {
+            throw XmaxError(
+                code: .operationNotAllowed,
+                message: "Toggling cameras requires a built-in front or rear camera"
+            )
+        }
+        return position == .front ? .back : .front
+    }
+
+    /// Rejects camera toggling during connection changes or generation startup.
+    private nonisolated func validateCameraToggle(state: RealtimeConnectionState) throws {
+        guard state != .connecting, state != .disconnecting else {
+            throw XmaxError(
+                code: .invalidConfiguration,
+                message: "Camera switching is unavailable while realtime is transitioning"
+            )
+        }
+        guard state == .generating || !streamController.hasGenerationTask else {
+            throw XmaxError(
+                code: .invalidConfiguration,
+                message: "Camera switching is unavailable while realtime generation is starting"
+            )
         }
     }
 

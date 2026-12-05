@@ -249,17 +249,27 @@ public protocol XmaxRealtimeManaging: Sendable {
     ///   operation is cancelled.
     func stopLocalCameraStream() async throws
 
-    /// Switches between the front and rear cameras.
+    /// Toggles between built-in front and rear cameras.
     ///
     /// During generation, XmaxSDK stops the current task, switches cameras, and resumes with cached
-    /// conditions. The RTC connection remains open. Switching is unavailable while connection or
-    /// generation startup is in progress.
+    /// conditions in the same RTC room. The SDK waits for the new camera's first frame and tries to
+    /// restore the previous camera if startup fails.
     ///
-    /// - Returns: The local stream with its existing video track and updated camera position.
+    /// - Returns: The local stream with its existing video track and updated camera device.
+    /// - Throws: An error if the active camera is external or unavailable, realtime is transitioning,
+    ///   or camera switching or generation restart fails.
+    func toggleCamera() async throws -> RealtimeMediaStream
+
+    /// Switches to a specific camera while preserving the track, output format, and preview binding.
     ///
-    /// - Throws: An error if no camera stream exists, realtime startup is in progress, or camera
-    ///   switching or generation restart fails.
-    func switchCamera() async throws -> RealtimeMediaStream
+    /// Call when the camera preview is ready or while connected without an active generation task.
+    /// Selecting the current device returns its stream. A different device must produce its first
+    /// frame before the switch completes. The SDK tries to restore the previous camera if startup fails.
+    ///
+    /// - Parameter deviceId: A camera identifier returned by `MediaDevices.listCameraDevices()`.
+    /// - Returns: The local stream with its existing video track and updated camera device.
+    /// - Throws: An error if the state or target device prevents switching.
+    func switchCamera(deviceId: String) async throws -> RealtimeMediaStream
 
     /// Creates a continuous video frame stream from encoded image data.
     ///

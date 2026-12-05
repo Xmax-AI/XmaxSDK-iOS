@@ -70,12 +70,11 @@ protocol CameraControlling: Sendable {
     /// Stops camera and microphone capture and releases preview resources.
     func stopLocalCameraStream() async
 
-    /// Switches cameras while retaining the video track.
-    ///
-    /// - Returns: The media stream with the updated camera track.
-    ///
-    /// - Throws: An error if capture is inactive or camera switching or mirroring fails.
-    func switchCamera() async throws -> RealtimeMediaStream
+    /// Switches the active camera while retaining its track and preview binding.
+    /// - Parameter selection: The target camera position or device ID.
+    /// - Returns: The local stream with its updated camera device.
+    /// - Throws: An error if no camera is active, an operation conflicts, or switching fails.
+    func switchCamera(_ selection: RealtimeCamera) async throws -> RealtimeMediaStream
 
     /// Updates capture orientation and track dimensions for the window.
     ///

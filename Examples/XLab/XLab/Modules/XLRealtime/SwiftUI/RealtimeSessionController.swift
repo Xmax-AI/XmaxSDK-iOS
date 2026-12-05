@@ -211,7 +211,7 @@ final class RealtimeSessionController: ObservableObject {
         }
     }
 
-    func switchCamera() {
+    func toggleCamera() {
         guard localMediaStream != nil, !isCameraSwitching else { return }
 
         isCameraSwitching = true
@@ -225,7 +225,7 @@ final class RealtimeSessionController: ObservableObject {
             guard let self else { return }
             defer { isCameraSwitching = false }
             do {
-                let stream = try await realtimeManager.switchCamera()
+                let stream = try await realtimeManager.toggleCamera()
                 guard !Task.isCancelled else { return }
                 localMediaStream = stream
                 localVideoTrack = stream.videoTrack

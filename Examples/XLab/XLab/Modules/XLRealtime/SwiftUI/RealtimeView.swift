@@ -188,7 +188,7 @@ private extension RealtimeView {
                     isHorizontallyFlipped:
                         realtimeSession.isBackCameraSelected
                 ) {
-                    realtimeSession.switchCamera()
+                    realtimeSession.toggleCamera()
                 }
                 .disabled(
                     !realtimeSession.isMediaReady
