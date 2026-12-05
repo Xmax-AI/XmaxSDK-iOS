@@ -16,6 +16,9 @@ import UIKit
 /// Convenience methods for media creation and realtime generation.
 public extension XmaxRealtimeManaging {
 
+    /// Default registration behavior for custom manager implementations.
+    func setLocalMediaFrameListener(_ listener: RealtimeMediaFrameListener?) async {}
+
     /// Creates a camera stream using a preset and the model's recommended frame rate.
     ///
     /// - Parameters:

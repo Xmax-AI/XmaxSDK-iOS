@@ -662,3 +662,271 @@ enum VideoFrameConverter {
         )
     }
 }
+
+extension VideoFrameConverter {
+
+    /// Creates an IOSurface pool for preview or local frame callbacks.
+    static func makePixelBufferPool(for format: VideoFormat) throws -> CVPixelBufferPool {
+        let pixelFormat: OSType
+        switch format.pixelFormat {
+        case .nv12: pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        case .bgra: pixelFormat = kCVPixelFormatType_32BGRA
+        default: throw invalidImageFrameError
+        }
+
+        let attributes: [String: Any] = [
+            kCVPixelBufferWidthKey as String: format.width,
+            kCVPixelBufferHeightKey as String: format.height,
+            kCVPixelBufferPixelFormatTypeKey as String: pixelFormat,
+            kCVPixelBufferIOSurfacePropertiesKey as String: [:] as CFDictionary
+        ]
+        var pool: CVPixelBufferPool?
+        guard CVPixelBufferPoolCreate(kCFAllocatorDefault, nil, attributes as CFDictionary, &pool) == kCVReturnSuccess,
+            let pool
+        else {
+            throw invalidImageFrameError
+        }
+        return pool
+    }
+
+    /// Copies a local frame's pixels into a buffer that the caller can retain.
+    static func makePixelBuffer(_ frame: VideoFrame, pool: CVPixelBufferPool? = nil) throws -> CVPixelBuffer {
+        switch frame.format.pixelFormat {
+        case .bgra: try makeBGRAPixelBuffer(frame, pool: pool)
+        case .nv12: try makeNV12PixelBuffer(frame, pool: pool)
+        default: throw invalidImageFrameError
+        }
+    }
+
+    /// Copies BGRA pixels into a displayable buffer.
+    ///
+    /// - Parameters:
+    ///   - frame: The single-plane BGRA frame.
+    ///   - pool: A matching buffer pool, or `nil` for standalone allocation.
+    ///
+    /// - Returns: An IOSurface buffer owning the frame's pixels.
+    ///
+    /// - Throws: An error if frame layout is invalid or allocation or copying fails.
+    private static func makeBGRAPixelBuffer(
+        _ frame: VideoFrame,
+        pool: CVPixelBufferPool? = nil
+    ) throws -> CVPixelBuffer {
+        let width = frame.format.width
+        let height = frame.format.height
+        let (rowBytes, overflow) = width.multipliedReportingOverflow(by: 4)
+        guard frame.format.pixelFormat == .bgra, width > 0, height > 0,
+            !overflow, frame.planes.count == 1
+        else {
+            throw invalidImageFrameError
+        }
+
+        var buffer: CVPixelBuffer?
+        let status: CVReturn
+        if let pool {
+            status = CVPixelBufferPoolCreatePixelBuffer(
+                nil,
+                pool,
+                &buffer
+            )
+        } else {
+            status = CVPixelBufferCreate(
+                nil,
+                width,
+                height,
+                kCVPixelFormatType_32BGRA,
+                [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary,
+                &buffer
+            )
+        }
+
+        guard status == kCVReturnSuccess, let buffer,
+            CVPixelBufferGetWidth(buffer) == width,
+            CVPixelBufferGetHeight(buffer) == height,
+            CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA,
+            CVPixelBufferLockBaseAddress(
+                buffer,
+                []
+            ) == kCVReturnSuccess
+        else {
+            throw invalidImageFrameError
+        }
+        defer {
+            CVPixelBufferUnlockBaseAddress(
+                buffer,
+                []
+            )
+        }
+
+        try copyPlane(
+            frame.planes[0],
+            rowByteCount: rowBytes,
+            rowCount: height,
+            destination: CVPixelBufferGetBaseAddress(buffer),
+            destinationStride: CVPixelBufferGetBytesPerRow(buffer)
+        )
+        return buffer
+    }
+
+    /// Copies a validated NV12 frame into an IOSurface buffer.
+    ///
+    /// - Parameters:
+    ///   - frame: The NV12 frame to copy.
+    ///   - pool: The reusable buffer pool, or `nil` for standalone allocation.
+    ///
+    /// - Returns: The pixel buffer containing luma and chroma planes.
+    ///
+    /// - Throws: An error if layout is invalid or allocation, locking, or copying fails.
+    private static func makeNV12PixelBuffer(
+        _ frame: VideoFrame,
+        pool: CVPixelBufferPool? = nil
+    ) throws -> CVPixelBuffer {
+        let width = frame.format.width
+        let height = frame.format.height
+        guard frame.format.pixelFormat == .nv12,
+            width > 0,
+            height > 0,
+            width.isMultiple(of: 2),
+            height.isMultiple(of: 2),
+            frame.planes.count == 2
+        else {
+            throw invalidImageFrameError
+        }
+
+        var pixelBuffer: CVPixelBuffer?
+        let attributes =
+            [
+                kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary
+            ] as CFDictionary
+        let status: CVReturn
+        if let pool {
+            status = CVPixelBufferPoolCreatePixelBuffer(
+                kCFAllocatorDefault,
+                pool,
+                &pixelBuffer
+            )
+        } else {
+            status = CVPixelBufferCreate(
+                kCFAllocatorDefault,
+                width,
+                height,
+                kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                attributes,
+                &pixelBuffer
+            )
+        }
+
+        guard status == kCVReturnSuccess, let pixelBuffer,
+            CVPixelBufferGetWidth(pixelBuffer) == width,
+            CVPixelBufferGetHeight(pixelBuffer) == height,
+            CVPixelBufferGetPixelFormatType(pixelBuffer)
+                == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        else {
+            throw invalidImageFrameError
+        }
+
+        guard
+            CVPixelBufferLockBaseAddress(
+                pixelBuffer,
+                []
+            ) == kCVReturnSuccess
+        else {
+            throw invalidImageFrameError
+        }
+        defer {
+            CVPixelBufferUnlockBaseAddress(
+                pixelBuffer,
+                []
+            )
+        }
+
+        try copyPlane(
+            frame.planes[0],
+            rowByteCount: width,
+            rowCount: height,
+            destination: CVPixelBufferGetBaseAddressOfPlane(
+                pixelBuffer,
+                0
+            ),
+            destinationStride: CVPixelBufferGetBytesPerRowOfPlane(
+                pixelBuffer,
+                0
+            )
+        )
+
+        try copyPlane(
+            frame.planes[1],
+            rowByteCount: width,
+            rowCount: height / 2,
+            destination: CVPixelBufferGetBaseAddressOfPlane(
+                pixelBuffer,
+                1
+            ),
+            destinationStride: CVPixelBufferGetBytesPerRowOfPlane(
+                pixelBuffer,
+                1
+            )
+        )
+
+        return pixelBuffer
+    }
+
+    /// Copies the valid rows of a pixel plane.
+    ///
+    /// - Parameters:
+    ///   - plane: The source pixels and row stride.
+    ///   - rowByteCount: The bytes to copy per row.
+    ///   - rowCount: The row count.
+    ///   - destination: The destination plane address.
+    ///   - destinationStride: The destination row stride.
+    ///
+    /// - Throws: An error if source or destination cannot contain the requested region.
+    private static func copyPlane(
+        _ plane: VideoFramePlane,
+        rowByteCount: Int,
+        rowCount: Int,
+        destination: UnsafeMutableRawPointer?,
+        destinationStride: Int
+    ) throws {
+        let (sourceLength, sourceLengthOverflow) = plane.stride
+            .multipliedReportingOverflow(by: rowCount)
+        guard let destination,
+            rowByteCount > 0,
+            rowCount > 0,
+            plane.stride >= rowByteCount,
+            destinationStride >= rowByteCount,
+            !sourceLengthOverflow,
+            plane.byteLength >= sourceLength,
+            plane.byteOffset <= plane.data.count - sourceLength
+        else {
+            throw invalidImageFrameError
+        }
+
+        plane.data.withUnsafeBytes { bytes in
+            guard let source = bytes.baseAddress else {
+                return
+            }
+
+            let sourceStart = source.advanced(by: plane.byteOffset)
+            if plane.stride == rowByteCount, destinationStride == rowByteCount {
+                memcpy(
+                    destination,
+                    sourceStart,
+                    sourceLength
+                )
+                return
+            }
+
+            for row in 0..<rowCount {
+                memcpy(
+                    destination.advanced(by: row * destinationStride),
+                    sourceStart.advanced(by: row * plane.stride),
+                    rowByteCount
+                )
+            }
+        }
+    }
+
+    private static var invalidImageFrameError: XmaxError {
+        XmaxError(code: .mediaError, message: "Image preview frame is invalid")
+    }
+}

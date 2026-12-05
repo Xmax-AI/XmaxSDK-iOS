@@ -64,6 +64,9 @@ final class RenderController: RenderControlling {
     /// The current rendering revision.
     private var renderingToken: UInt64 = 0
 
+    /// The expected SEI task ID on transports that support generation frame metadata.
+    private var expectedGenerationTaskID: String?
+
     /// The remote frame processing and interpolation pipeline.
     private lazy var remoteFramePipeline = RemoteVideoFramePipeline(
         interpolationEnabled: initialFrameInterpolationEnabled,
@@ -171,6 +174,17 @@ final class RenderController: RenderControlling {
         if remoteMediaFrameDispatcher.hasListener {
             try activateRemoteAudioIfReady()
         }
+    }
+
+    /// Invalidates prior frame readiness before the new task starts signaling.
+    func prepareRemoteGeneration(taskID: String) throws {
+        let expected = rtcManager.supportsGenerationFrameMetadata ? taskID : nil
+        guard expected != expectedGenerationTaskID else { return }
+        if let activeRemoteFrameStream {
+            try deactivateRemoteFrames(for: activeRemoteFrameStream)
+        }
+        expectedGenerationTaskID = expected
+        refreshRenderingToken()
     }
 
     /// Sets shared media output and attaches PCM only while an application requests it.
@@ -284,26 +298,28 @@ final class RenderController: RenderControlling {
         let waiter = RemoteFrameReadyWaiter(continuation: continuation)
         remoteFrameReadyWaiters[waiterID] = waiter
 
-        waiter.timeoutTask = Task { @MainActor [weak self] in
-            guard let self else {
-                return
-            }
+        if RealtimeStartup.current == nil {
+            waiter.timeoutTask = Task { @MainActor [weak self] in
+                guard let self else {
+                    return
+                }
 
-            do {
-                try await Task.sleep(
-                    nanoseconds: remoteFrameReadyTimeoutNanoseconds
-                )
-            } catch {
-                return
-            }
+                do {
+                    try await Task.sleep(
+                        nanoseconds: remoteFrameReadyTimeoutNanoseconds
+                    )
+                } catch {
+                    return
+                }
 
-            finishRemoteFrameReadyWaiter(
-                waiterID,
-                error: XmaxError(
-                    code: .timeout,
-                    message: "Remote video first frame timed out"
+                finishRemoteFrameReadyWaiter(
+                    waiterID,
+                    error: XmaxError(
+                        code: .timeout,
+                        message: "Remote video first frame timed out"
+                    )
                 )
-            )
+            }
         }
 
         try await withTaskCancellationHandler {
@@ -493,10 +509,14 @@ private extension RenderController {
         }
 
         let outputToken = renderingToken
+        let expectedTaskID = expectedGenerationTaskID
 
         do {
             try rtcManager.setRemoteVideoFrameListener(
                 { [weak remoteFramePipeline] frame in
+                    if let expectedTaskID, let taskID = frame.generationMetadata?.taskID,
+                        taskID != expectedTaskID
+                    { return }
                     Task {
                         await remoteFramePipeline?.enqueue(
                             frame,
@@ -556,6 +576,12 @@ private extension RenderController {
         outputToken: UInt64
     ) {
         guard outputToken == renderingToken else {
+            return
+        }
+        if let expectedGenerationTaskID,
+            latestRemoteFrame == nil,
+            frame.generationMetadata?.taskID != expectedGenerationTaskID
+        {
             return
         }
 

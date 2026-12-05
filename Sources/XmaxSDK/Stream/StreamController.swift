@@ -8,6 +8,8 @@
 //  Copyright (c) 2026 XMAX.AI PTE. LTD.
 //
 
+import CoreMedia
+import CoreVideo
 import Foundation
 
 /// A main-actor remote stream binding handler; `nil` clears the binding.
@@ -35,9 +37,6 @@ final class StreamController: StreamControlling, RtcEventListener,
     /// The quality statistics and adaptation controller.
     private let qualityController: any QualityControlling
 
-    /// The connection and generation startup timing recorder.
-    private let timing: RealtimeTiming
-
     /// The transport failure handler.
     private let errorListener: XmaxErrorListener
 
@@ -46,6 +45,14 @@ final class StreamController: StreamControlling, RtcEventListener,
 
     /// The generation stream confirmation timeout.
     private let generationTiming: StreamGenerationTiming
+
+    /// The bounded callback queue for submitted local video.
+    private let localMediaFrameDispatcher = RealtimeMediaFrameDispatcher(
+        deliveryQueue: DispatchQueue(label: "ai.xmax.sdk.local-media-frame", qos: .userInitiated)
+    )
+
+    /// Reusable buffers for app-owned copies of local pixels, protected by the operation lock.
+    private var localFramePool: (format: VideoFormat, pool: CVPixelBufferPool)?
 
     // MARK: - State
 
@@ -76,6 +83,10 @@ final class StreamController: StreamControlling, RtcEventListener,
         await roomController.setRoomMessageListener(listener)
     }
 
+    func setLocalMediaFrameListener(_ listener: RealtimeMediaFrameListener?) {
+        localMediaFrameDispatcher.setListener(listener)
+    }
+
     /// The remote playback volume, from 0 to 1.
     var remoteAudioVolume: Float {
         Float(
@@ -89,13 +100,11 @@ final class StreamController: StreamControlling, RtcEventListener,
     ///
     /// - Parameters:
     ///   - rtcManager: The RTC manager.
-    ///   - timing: The shared startup timing recorder.
     ///   - errorListener: The stream failure handler.
     ///   - remoteStreamListener: The remote result binding handler.
     ///   - generationTiming: The result stream confirmation timeout.
     convenience init(
         rtcManager: any RtcManaging,
-        timing: RealtimeTiming = RealtimeTiming(),
         errorListener: @escaping XmaxErrorListener = { _ in
         },
         remoteStreamListener: @escaping RemoteStreamListener = { _ in
@@ -104,13 +113,9 @@ final class StreamController: StreamControlling, RtcEventListener,
     ) {
         self.init(
             rtcManager: rtcManager,
-            roomController: RoomController(
-                rtcManager: rtcManager,
-                timing: timing
-            ),
+            roomController: RoomController(rtcManager: rtcManager),
             encodingController: EncodingController(rtcManager: rtcManager),
             qualityController: QualityController(rtcManager: rtcManager),
-            timing: timing,
             errorListener: errorListener,
             remoteStreamListener: remoteStreamListener,
             generationTiming: generationTiming
@@ -124,7 +129,6 @@ final class StreamController: StreamControlling, RtcEventListener,
     ///   - roomController: The room connection and signaling component.
     ///   - encodingController: The video encoder component.
     ///   - qualityController: The quality and adaptation component.
-    ///   - timing: The shared startup timing recorder.
     ///   - errorListener: The stream failure handler.
     ///   - remoteStreamListener: The remote result binding handler.
     ///   - generationTiming: The result stream confirmation timeout.
@@ -133,7 +137,6 @@ final class StreamController: StreamControlling, RtcEventListener,
         roomController: any RoomControlling,
         encodingController: any EncodingControlling,
         qualityController: any QualityControlling,
-        timing: RealtimeTiming = RealtimeTiming(),
         errorListener: @escaping XmaxErrorListener = { _ in
         },
         remoteStreamListener: @escaping RemoteStreamListener = { _ in
@@ -144,7 +147,6 @@ final class StreamController: StreamControlling, RtcEventListener,
         self.roomController = roomController
         self.encodingController = encodingController
         self.qualityController = qualityController
-        self.timing = timing
         self.errorListener = errorListener
         self.remoteStreamListener = remoteStreamListener
         self.generationTiming = generationTiming
@@ -319,6 +321,8 @@ final class StreamController: StreamControlling, RtcEventListener,
         ensureActive: @escaping @Sendable () throws -> Void
     ) async throws {
         try ensureActive()
+        // The local source already holds the engine. Prepare the new RTC room here.
+        RealtimeStartup.current?.recordStage(.rtcInitialization)
         try configureRoom(
             roomID: connection.roomID,
             botName: connection.botName
@@ -328,9 +332,7 @@ final class StreamController: StreamControlling, RtcEventListener,
             ensureActive: ensureActive
         )
         try ensureActive()
-        timing.beginLocalPublication()
         try publishLocalStream(includeAudio: includeLocalAudio)
-        timing.finishLocalPublication()
     }
 
     /// Disconnects the RTC room and releases media and generation state; safe when no room is
@@ -363,10 +365,10 @@ final class StreamController: StreamControlling, RtcEventListener,
         faceRestoration: Bool = false,
         paddingContain: Bool = false
     ) async throws -> Task<Void, any Error> {
-        timing.beginSignal(taskID: taskID)
         let confirmation = try beginGenerationConfirmation(taskID: taskID)
 
         do {
+            RealtimeStartup.current?.recordStage(.startSignalSubmission)
             try await withThrowingTaskGroup(of: Void.self) { group in
                 group.addTask {
                     try await self.roomController.startGeneration(
@@ -379,12 +381,14 @@ final class StreamController: StreamControlling, RtcEventListener,
                     )
                 }
 
-                group.addTask {
-                    try await Task.sleep(nanoseconds: self.generationTiming.timeoutNanoseconds)
-                    throw XmaxError(
-                        code: .timeout,
-                        message: "Realtime generation start timed out"
-                    )
+                if RealtimeStartup.current == nil {
+                    group.addTask {
+                        try await Task.sleep(nanoseconds: self.generationTiming.timeoutNanoseconds)
+                        throw XmaxError(
+                            code: .timeout,
+                            message: "Realtime generation start timed out"
+                        )
+                    }
                 }
                 defer {
                     group.cancelAll()
@@ -394,6 +398,7 @@ final class StreamController: StreamControlling, RtcEventListener,
             }
 
             try Task.checkCancellation()
+            RealtimeStartup.current?.recordStage(.remoteStreamWait)
             await confirmPublishedRemoteStream(taskID: taskID)
             return confirmation
         } catch {
@@ -551,6 +556,10 @@ final class StreamController: StreamControlling, RtcEventListener,
                 )
             }
 
+            guard !currentState.localVideoPublished || (includeAudio && !currentState.localAudioPublished) else {
+                return
+            }
+            RealtimeStartup.current?.recordStage(.publication)
             var publishedVideoInOperation = false
 
             do {
@@ -569,6 +578,7 @@ final class StreamController: StreamControlling, RtcEventListener,
                         state.localAudioPublished = true
                     }
                 }
+                RealtimeStartup.current?.recordStage(.localStreamPreparation)
             } catch {
                 if publishedVideoInOperation {
                     rollbackLocalVideoPublication()
@@ -608,15 +618,45 @@ final class StreamController: StreamControlling, RtcEventListener,
         _ frame: VideoFrame
     ) throws {
         try operationLock.withLock {
-            guard stateLock.withLock({ state.generationTask != nil && state.localVideoPublished }) else {
+            guard let task = stateLock.withLock({ state.localVideoPublished ? state.generationTask : nil }) else {
                 return
             }
             do {
-                try rtcManager.pushExternalVideoFrame(frame)
+                let metadata = GenerationFrameMetadata(taskID: task.id, frameID: task.nextFrameID)
+                guard try rtcManager.pushExternalVideoFrame(frame, generationMetadata: metadata) else { return }
+                stateLock.withLock { state.generationTask?.nextFrameID &+= 1 }
+                if let streamID = task.localFrameStreamID, localMediaFrameDispatcher.hasListener {
+                    dispatchLocalVideoFrame(frame, metadata: metadata, streamID: streamID)
+                }
             } catch {
                 throw XmaxError.from(error)
             }
         }
+    }
+
+    /// Delivers a copy of the accepted RTC input without making callback failures affect publication.
+    private func dispatchLocalVideoFrame(
+        _ frame: VideoFrame,
+        metadata: GenerationFrameMetadata,
+        streamID: UUID
+    ) {
+        if localFramePool?.format != frame.format,
+            let pool = try? VideoFrameConverter.makePixelBufferPool(for: frame.format)
+        {
+            localFramePool = (frame.format, pool)
+        }
+        guard let localFramePool, localFramePool.format == frame.format,
+            let buffer = try? VideoFrameConverter.makePixelBuffer(frame, pool: localFramePool.pool)
+        else { return }
+
+        localMediaFrameDispatcher.dispatchVideo(
+            RealtimeVideoFrame(
+                pixelBuffer: buffer,
+                presentationTimeStamp: CMTime(value: frame.timestampUs, timescale: 1_000_000),
+                generationMetadata: metadata
+            ),
+            streamID: streamID
+        )
     }
 
     /// Pushes an external audio frame.
@@ -714,32 +754,35 @@ final class StreamController: StreamControlling, RtcEventListener,
                 taskID: taskID,
                 continuation: continuation
             )
+            let localFrameStreamID = localMediaFrameDispatcher.setStream(active: true)
             stateLock.withLock {
-                state.generationTask = GenerationTask(id: taskID)
+                state.generationTask = GenerationTask(id: taskID, localFrameStreamID: localFrameStreamID)
                 state.generationWaiter = waiter
                 state.lastStoppedTaskID = nil
             }
 
-            waiter.timeoutTask = Task { [weak self, weak waiter] in
-                guard let self, let waiter else {
-                    return
-                }
+            if RealtimeStartup.current == nil {
+                waiter.timeoutTask = Task { [weak self, weak waiter] in
+                    guard let self, let waiter else {
+                        return
+                    }
 
-                do {
-                    try await Task.sleep(
-                        nanoseconds: self.generationTiming.timeoutNanoseconds
-                    )
-                } catch {
-                    return
-                }
+                    do {
+                        try await Task.sleep(
+                            nanoseconds: self.generationTiming.timeoutNanoseconds
+                        )
+                    } catch {
+                        return
+                    }
 
-                self.rejectGenerationStart(
-                    taskID: waiter.taskID,
-                    error: XmaxError(
-                        code: .timeout,
-                        message: "Realtime generation start timed out"
+                    self.rejectGenerationStart(
+                        taskID: waiter.taskID,
+                        error: XmaxError(
+                            code: .timeout,
+                            message: "Realtime generation start timed out"
+                        )
                     )
-                )
+                }
             }
 
             return Task { [weak self] in
@@ -788,6 +831,8 @@ final class StreamController: StreamControlling, RtcEventListener,
                 return nil
             }
 
+            localMediaFrameDispatcher.setStream(active: false)
+            localFramePool = nil
             let stoppedState = stateLock.withLock { () -> (
                 waiter: GenerationWaiter?, audioUsers: Set<String>, resultUser: String?
             ) in
@@ -1095,6 +1140,12 @@ private extension StreamController {
 
         /// The unique generation task identifier.
         let id: String
+
+        /// The identity of this generation's local video callback stream.
+        let localFrameStreamID: UUID?
+
+        /// The next ID, advanced only after the uplink accepts the frame.
+        var nextFrameID: Int64 = 0
 
         /// The RTC user that published this task's result video.
         var resultUserID: String?

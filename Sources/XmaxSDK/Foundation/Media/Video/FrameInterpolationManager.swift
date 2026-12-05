@@ -161,7 +161,8 @@ actor FrameInterpolationManager: FrameInterpolationManaging {
                 RealtimeVideoFrame(
                     pixelBuffer: sourcePixelBuffer,
                     presentationTimeStamp: timeStamp,
-                    duration: sourceDuration
+                    duration: sourceDuration,
+                    generationMetadata: frame.generationMetadata
                 )
             ]
         }
@@ -209,7 +210,8 @@ actor FrameInterpolationManager: FrameInterpolationManaging {
             RealtimeVideoFrame(
                 pixelBuffer: sourcePixelBuffer,
                 presentationTimeStamp: timeStamp,
-                duration: outputDuration
+                duration: outputDuration,
+                generationMetadata: frame.generationMetadata
             )
         ]
     }

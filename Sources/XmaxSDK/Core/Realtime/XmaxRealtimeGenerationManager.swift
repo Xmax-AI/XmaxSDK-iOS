@@ -30,9 +30,6 @@ actor XmaxRealtimeGenerationManager {
     /// Observes processed result frames without owning the connection or remote track.
     private let renderController: any RenderControlling
 
-    /// The recorder for generation confirmation and first-frame durations.
-    private let timing: RealtimeTiming
-
     /// The closure that generates identifiers for new tasks.
     private let taskIDGenerator: @Sendable () -> String
 
@@ -54,14 +51,12 @@ actor XmaxRealtimeGenerationManager {
         interactionController: any InteractionControlling,
         streamController: any StreamControlling,
         renderController: any RenderControlling,
-        timing: RealtimeTiming = RealtimeTiming(),
         taskIDGenerator: @escaping @Sendable () -> String =
             XmaxRealtimeGenerationManager.createTaskID
     ) {
         self.interactionController = interactionController
         self.streamController = streamController
         self.renderController = renderController
-        self.timing = timing
         self.taskIDGenerator = taskIDGenerator
     }
 
@@ -114,6 +109,8 @@ actor XmaxRealtimeGenerationManager {
         }
 
         let taskID = taskIDGenerator()
+        try await renderController.prepareRemoteGeneration(taskID: taskID)
+        try ensureCurrent()
         let confirmation = try await streamController.beginGeneration(
             taskID: taskID,
             videoFormat: generationVideoFormat ?? videoFormat,
@@ -130,6 +127,7 @@ actor XmaxRealtimeGenerationManager {
                 confirmation.cancel()
             }
             try ensureCurrent()
+            RealtimeStartup.current?.recordStage(.firstFrame)
 
             await interactionController.startInteraction(
                 taskID: taskID,
@@ -138,7 +136,7 @@ actor XmaxRealtimeGenerationManager {
             try ensureCurrent()
             try await renderController.waitUntilRemoteFrameReady()
             try ensureCurrent()
-            timing.finishFirstFrame(taskID: taskID)
+            try RealtimeStartup.current?.confirmFirstFrame()
             try streamController.activateRemoteAudio()
             try ensureCurrent()
             currentContext = resolvedContext

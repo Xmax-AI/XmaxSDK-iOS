@@ -56,7 +56,7 @@ public struct RealtimeAudioFrame: Sendable {
     }
 }
 
-/// One remote audio or processed video packet, with a shared stream identity and time basis.
+/// One remote audio or realtime video packet, with a stream identity and time basis.
 ///
 /// Events are serialized in delivery order, not sorted by presentation time across tracks. Video
 /// processing can delay delivery relative to audio. Buffer and schedule both tracks by their PTS;
@@ -70,7 +70,7 @@ public struct RealtimeMediaFrame: Sendable {
         /// PCM belonging to the result stream's remote user, before remote-user mixing.
         case audio(RealtimeAudioFrame)
 
-        /// A remote video frame after optional interpolation.
+        /// A submitted local frame or a remote frame after optional interpolation.
         case video(RealtimeVideoFrame)
     }
 
@@ -87,6 +87,19 @@ public struct RealtimeMediaFrame: Sendable {
 
     /// The audio packet or processed video frame.
     public let content: Content
+
+    /// The task ID carried by the frame, if available.
+    public var taskID: String? { generationMetadata?.taskID }
+
+    /// The input frame number within the task. Match it together with `taskID`.
+    ///
+    /// Synthesized interpolation frames and frames without source metadata have no frame ID.
+    public var frameID: Int64? { generationMetadata?.frameID }
+
+    private var generationMetadata: GenerationFrameMetadata? {
+        guard case .video(let frame) = content else { return nil }
+        return frame.generationMetadata
+    }
 
     /// The packet's presentation time, which does not necessarily start at zero.
     public var presentationTimeStamp: CMTime {

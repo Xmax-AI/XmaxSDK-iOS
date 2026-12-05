@@ -37,7 +37,7 @@ struct XmaxRealtimeComponents: Sendable {
     /// The service that resolves media dimensions and model constraints.
     let mediaService: any MediaServicing
 
-    /// The recorder for generation startup durations.
+    /// Creates timing records for generation requests.
     let timing: RealtimeTiming
 }
 
@@ -60,7 +60,6 @@ enum XmaxRealtimeFactory {
     ) -> XmaxRealtimeComponents {
         let errorManager = XmaxRealtimeErrorManager()
         let mediaService = MediaService(model: options.model)
-        let timing = RealtimeTiming()
         let eventRelayService = RealtimeEventRelayService(apiService: apiService)
         let connectionReference = ConnectionReference()
 
@@ -82,7 +81,6 @@ enum XmaxRealtimeFactory {
             rtcManager: rtcManager,
             roomController: RoomController(
                 rtcManager: rtcManager,
-                timing: timing,
                 redundantSignalingEnabled: options.model == .x2_1,
                 relayMessage: { message in
                     try Task.checkCancellation()
@@ -91,11 +89,10 @@ enum XmaxRealtimeFactory {
                     guard let session,
                         let modelID = session.modelID
                     else {
-                        XmaxLogger.room.warn(
-                            message: "HTTP 信令转发已跳过 (HTTP Signaling Relay Skipped)\n"
-                                + "└─ Session does not contain a model instance ID"
+                        throw XmaxError(
+                            code: .apiError,
+                            message: "Session does not contain a model instance ID for HTTP signaling relay"
                         )
-                        return
                     }
                     try await eventRelayService.relay(
                         sessionID: session.id,
@@ -106,7 +103,6 @@ enum XmaxRealtimeFactory {
             ),
             encodingController: EncodingController(rtcManager: rtcManager),
             qualityController: QualityController(rtcManager: rtcManager),
-            timing: timing,
             errorListener: {
                 errorManager.forward(
                     $0,
@@ -147,16 +143,14 @@ enum XmaxRealtimeFactory {
             renderController: renderController,
             streamController: streamController,
             sessionService: RealtimeSessionService(apiService: apiService),
-            mediaService: mediaService,
-            timing: timing
+            mediaService: mediaService
         )
         connectionReference.manager = connectionManager
 
         let generationManager = XmaxRealtimeGenerationManager(
             interactionController: mediaController,
             streamController: streamController,
-            renderController: renderController,
-            timing: timing
+            renderController: renderController
         )
         return assemble(
             connectionManager: connectionManager,
@@ -166,7 +160,7 @@ enum XmaxRealtimeFactory {
             renderController: renderController,
             streamController: streamController,
             mediaService: mediaService,
-            timing: timing
+            timing: RealtimeTiming()
         )
     }
 
@@ -180,7 +174,7 @@ enum XmaxRealtimeFactory {
     ///   - renderController: The remote rendering and output controller.
     ///   - streamController: The RTC publishing and signaling controller.
     ///   - mediaService: The model sizing and capability service.
-    ///   - timing: The shared startup duration recorder.
+    ///   - timing: The factory for per-request startup timelines.
     ///
     /// - Returns: The components with lifecycle admission and cleanup configured.
     static func assemble(

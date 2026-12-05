@@ -422,7 +422,8 @@ private extension RemoteVideoFramePipeline {
         RealtimeVideoFrame(
             pixelBuffer: frame.pixelBuffer,
             presentationTimeStamp: frame.presentationTimeStamp,
-            duration: duration
+            duration: duration,
+            generationMetadata: frame.generationMetadata
         )
     }
 

@@ -35,7 +35,7 @@ actor RoomCommandController {
         let message: String
         /// Rejects obsolete configuration before sending or accepting a receipt.
         let ensureCurrent: @Sendable () throws -> Void
-        /// Completes only on transport success, initial failure, or explicit cancellation.
+        /// Completes on the first successful send, exhausted delivery, or cancellation.
         let completion: AsyncThrowingStream<Void, any Error>.Continuation
         /// The caller-visible result independent of the receipt deadline.
         let result: Task<Void, any Error>
@@ -45,6 +45,10 @@ actor RoomCommandController {
         var transports: [UUID: (initial: Bool, task: Task<Void, any Error>)] = [:]
         /// The HTTP submission retained until completion or explicit lifecycle cancellation.
         var relayTask: Task<Void, Never>?
+        /// The first RTC failure, preferring a transport failure over cancellation.
+        var rtcFailure: XmaxError?
+        /// The outcome when the HTTP submission fails.
+        var relayFailure: XmaxError?
         /// The number of attempts submitted to the transport.
         var attempts = 0
         /// Whether further redundant attempts may be submitted.
@@ -233,14 +237,17 @@ actor RoomCommandController {
         command.relayTask = Task {
             defer {
                 command.relayTask = nil
-                releaseCompleted(command)
+                finishIfIdle(command)
             }
             let startedAt = ProcessInfo.processInfo.systemUptime
             do {
                 try Task.checkCancellation()
                 if !command.sent { try command.ensureCurrent() }
                 try await relayMessage(command.message)
+                try Task.checkCancellation()
+                completeSend(command)
             } catch {
+                command.relayFailure = XmaxError.from(error)
                 guard !Task.isCancelled, !XmaxError.isCancellation(error) else { return }
                 let elapsed = Int((ProcessInfo.processInfo.systemUptime - startedAt) * 1000)
                 XmaxLogger.room.warn(
@@ -257,7 +264,7 @@ actor RoomCommandController {
     private func attempt(_ command: Command, initial: Bool) {
         guard !command.cancelled, initial || command.retrying else { return }
         do {
-            try command.ensureCurrent()
+            if !command.sent { try command.ensureCurrent() }
         } catch {
             cancelCommand(command, error: error)
             return
@@ -276,7 +283,7 @@ actor RoomCommandController {
         }
     }
 
-    /// Resolves the caller once; retry failures do not fail an already submitted command.
+    /// Records an RTC outcome while the other delivery opportunities remain available.
     private func finishAttempt(
         _ command: Command,
         id: UUID,
@@ -287,25 +294,42 @@ actor RoomCommandController {
         guard !command.cancelled else { return }
         switch outcome {
         case .success:
-            if !command.sent {
-                command.sent = true
-                command.completion.finish()
-            }
-            releaseCompleted(command)
+            completeSend(command)
         case .failure(let error):
-            if initial, !command.sent {
-                failInitial(command, error: error)
-            } else if command.retrying, XmaxError.from(error).code != .cancelled {
+            let failure = XmaxError.from(error)
+            if initial, !command.sent, !redundantSignalingEnabled || relayMessage == nil {
+                failCommand(command, error: failure)
+                return
+            }
+            if command.rtcFailure == nil || command.rtcFailure?.code == .cancelled {
+                command.rtcFailure = failure
+            }
+            if !initial, command.retrying, failure.code != .cancelled {
                 XmaxLogger.room.warn(
                     message:
                         "RTC command retry send failed: \(command.kind.rawValue), xid: \(command.xid)"
                 )
             }
         }
+        finishIfIdle(command)
     }
 
-    /// Preserves initial-send failure and invalidates dependent updates for a failed start.
-    private func failInitial(_ command: Command, error: any Error) {
+    /// Resolves the caller after RTC or HTTP submits the command.
+    private func completeSend(_ command: Command) {
+        guard !command.cancelled, !command.sent else { return }
+        do {
+            try command.ensureCurrent()
+        } catch {
+            cancelCommand(command, error: error)
+            return
+        }
+        command.sent = true
+        command.completion.finish()
+        if !command.retrying { stopRetries(command) }
+    }
+
+    /// Invalidates dependent updates when delivery of a start command fails.
+    private func failCommand(_ command: Command, error: XmaxError) {
         if command.kind == .start {
             cancelMatching { $0 !== command && $0.taskID == command.taskID }
         }
@@ -319,13 +343,20 @@ actor RoomCommandController {
         for transport in command.transports.values where !transport.initial || command.sent {
             transport.task.cancel()
         }
-        releaseCompleted(command)
+        finishIfIdle(command)
     }
 
-    /// Retains HTTP requests after RTC work finishes so later task cleanup can still cancel them.
-    private func releaseCompleted(_ command: Command) {
-        if command.sent, !command.retrying, command.relayTask == nil {
+    /// Releases the command or reports failure when neither transport can still succeed.
+    private func finishIfIdle(_ command: Command) {
+        guard !command.cancelled, !command.retrying, command.relayTask == nil,
+            command.transports.isEmpty
+        else { return }
+        if command.sent {
             pending.removeValue(forKey: command.xid)
+        } else if let failure = command.rtcFailure, failure.code != .cancelled {
+            failCommand(command, error: failure)
+        } else if let failure = command.relayFailure ?? command.rtcFailure {
+            failCommand(command, error: failure)
         }
     }
 

@@ -233,7 +233,7 @@ private extension ApiService {
         var request = URLRequest(
             url: url,
             cachePolicy: .reloadIgnoringLocalCacheData,
-            timeoutInterval: timeoutInterval
+            timeoutInterval: RealtimeStartup.current?.requestTimeout ?? timeoutInterval
         )
         request.httpMethod = method.rawValue
         request.httpBody = body

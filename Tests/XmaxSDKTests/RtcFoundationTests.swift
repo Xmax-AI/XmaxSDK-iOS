@@ -42,6 +42,22 @@ final class RtcFoundationTests: XCTestCase {
         XCTAssertEqual(RemoteStream(roomID: "room-a", userID: "user-b").key, "room-a:user-b")
     }
 
+    func testAgoraFrameMetadataMatchesAndroidWireFormat() throws {
+        let androidPayload = Data(#"{"taskId":"task","frameId":42}"#.utf8)
+        let metadata = GenerationFrameMetadata(taskID: "task", frameID: 42)
+        XCTAssertEqual(GenerationFrameMetadata.decode(androidPayload), metadata)
+        let encoded = try XCTUnwrap(metadata.encode())
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        XCTAssertEqual(json["taskId"] as? String, "task")
+        XCTAssertEqual(json["frameId"] as? Int, 42)
+        XCTAssertEqual(
+            GenerationFrameMetadata.decode(Data(#"{"taskId":"task"}"#.utf8)),
+            GenerationFrameMetadata(taskID: "task", frameID: nil)
+        )
+        XCTAssertNil(GenerationFrameMetadata.decode(Data(#"{"taskId":" "}"#.utf8)))
+        XCTAssertNil(GenerationFrameMetadata.decode(Data(repeating: 0, count: 129)))
+    }
+
     func testVideoEncodingConfigurationUsesAdaptiveBitrateDefaults() {
         let configuration = VideoEncodingConfiguration(width: 720, height: 1280, frameRate: 24)
         XCTAssertEqual(configuration.minimumBitrate, 0)

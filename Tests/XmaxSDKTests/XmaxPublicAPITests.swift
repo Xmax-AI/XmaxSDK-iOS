@@ -46,7 +46,7 @@ final class XmaxPublicAPITests: XCTestCase {
     }
 
     @MainActor
-    func testPublicRemoteMediaListenerIsAvailable() async throws {
+    func testPublicMediaListenersAreAvailable() async throws {
         let manager = XmaxClient(configuration: XmaxConfiguration(apiKey: "test-key"))
             .createRealtimeManager(options: RealtimeConfiguration(model: .x2_1))
         let listener: RealtimeMediaFrameListener = { event in
@@ -54,6 +54,8 @@ final class XmaxPublicAPITests: XCTestCase {
             _ = event.isDiscontinuous
             _ = event.presentationTimeStamp
             _ = event.duration
+            _ = event.taskID
+            _ = event.frameID
             switch event.content {
             case .audio(let frame):
                 _ = frame.data
@@ -70,6 +72,8 @@ final class XmaxPublicAPITests: XCTestCase {
         }
         try await manager.setRemoteMediaFrameListener(listener)
         try await manager.setRemoteMediaFrameListener(nil)
+        await manager.setLocalMediaFrameListener(listener)
+        await manager.setLocalMediaFrameListener(nil)
     }
 
     func testPublicRealtimeCameraModelsAreConstructible() throws {

@@ -208,6 +208,7 @@ actor XmaxRealtimeLifecycleManager {
     ///   - kind: The requested operation kind.
     ///   - failureScope: The failure or cancellation cleanup scope, or `nil` to omit automatic
     ///     cleanup.
+    ///   - startup: An optional budget starting at the public generation call.
     ///   - body: The operation body, which must check its token across asynchronous boundaries.
     ///
     /// - Returns: The result of the completed operation.
@@ -217,6 +218,7 @@ actor XmaxRealtimeLifecycleManager {
     func run<Value: Sendable>(
         kind: OperationKind,
         failureScope: TerminationScope? = nil,
+        startup: RealtimeStartup? = nil,
         operation body: @escaping @Sendable (Token) async throws -> Value
     ) async throws -> Value {
         foregroundRequests += 1
@@ -225,10 +227,18 @@ actor XmaxRealtimeLifecycleManager {
         }
 
         if kind == .generation {
-            return try await runGeneration(
-                failureScope: failureScope,
-                operation: body
-            )
+            do {
+                let value = try await runGeneration(
+                    failureScope: failureScope,
+                    startup: startup,
+                    operation: body
+                )
+                startup?.report()
+                return value
+            } catch {
+                startup?.report(error: error)
+                throw error
+            }
         }
 
         return try await runOperation(
@@ -280,6 +290,13 @@ actor XmaxRealtimeLifecycleManager {
         let operationKind: OperationKind =
             kind == .generation && state.connectionState == .generating
             ? .configuration : kind
+        if let startup = request?.startup {
+            if operationKind == .configuration {
+                startup.markConditionUpdate()
+            } else {
+                startup.recordStage(.localStreamPreparation)
+            }
+        }
         let operation = Operation(
             kind: operationKind,
             failureScope: failureScope,
@@ -551,6 +568,9 @@ private extension XmaxRealtimeLifecycleManager {
     /// A generation request's cancellation handle and resource-completion barrier.
     final class GenerationRequest: @unchecked Sendable {
 
+        /// The budget of the caller that owns this work.
+        let startup: RealtimeStartup?
+
         /// Cancels the request's worker; installed before publishing the request.
         var cancel: @Sendable () -> Void = {}
 
@@ -562,6 +582,14 @@ private extension XmaxRealtimeLifecycleManager {
 
         /// The successors waiting for resource ownership to become available.
         private var waiters: [CheckedContinuation<Void, Never>] = []
+
+        init(startup: RealtimeStartup?) {
+            self.startup = startup
+        }
+
+        var isFinished: Bool {
+            lock.withLock { completed }
+        }
 
         /// Waits for completion even when the waiting request has been cancelled.
         func waitForCompletion() async {
@@ -599,6 +627,7 @@ private extension XmaxRealtimeLifecycleManager {
     ///
     /// - Parameters:
     ///   - failureScope: The resources released if generation fails or is cancelled.
+    ///   - startup: The deadline that includes waiting for a predecessor to release its resources.
     ///   - body: The generation work guarded by its operation token.
     ///
     /// - Returns: The latest request's successful result.
@@ -606,6 +635,7 @@ private extension XmaxRealtimeLifecycleManager {
     /// - Throws: An error if another operation conflicts, generation fails, or the request is cancelled.
     func runGeneration<Value: Sendable>(
         failureScope: TerminationScope?,
+        startup: RealtimeStartup?,
         operation body: @escaping @Sendable (Token) async throws -> Value
     ) async throws -> Value {
         try Task.checkCancellation()
@@ -622,31 +652,64 @@ private extension XmaxRealtimeLifecycleManager {
         }
 
         let previous = generationRequest
-        let request = GenerationRequest()
+        if previous?.isFinished == false {
+            startup?.recordStage(.previousCleanup)
+        }
+        let request = GenerationRequest(startup: startup)
+        let (results, completion) = AsyncThrowingStream<Value, any Error>.makeStream(
+            bufferingPolicy: .bufferingNewest(1)
+        )
         let task = Task {
             await previous?.waitForCompletion()
-            defer { request.finish() }
+            startup?.recordStage(nil)
+            defer {
+                startup?.disarm()
+                request.finish()
+                if generationRequest === request { generationRequest = nil }
+            }
 
-            try Task.checkCancellation()
-            return try await runOperation(
-                kind: .generation,
-                failureScope: failureScope,
-                request: request,
-                operation: body
-            )
-        }
-
-        request.cancel = { task.cancel() }
-        generationRequest = request
-        previous?.cancel()
-        defer {
-            if generationRequest === request {
-                generationRequest = nil
+            do {
+                try Task.checkCancellation()
+                let value = try await RealtimeStartup.$current.withValue(startup) {
+                    try await runOperation(
+                        kind: .generation,
+                        failureScope: failureScope,
+                        request: request,
+                        operation: body
+                    )
+                }
+                completion.yield(value)
+                completion.finish()
+            } catch {
+                completion.finish(throwing: error)
             }
         }
 
+        request.cancel = {
+            startup?.disarm()
+            task.cancel()
+        }
+        generationRequest = request
+        previous?.cancel()
+        let deadline = startup.map { startup in
+            Task {
+                do { try await Task.sleep(nanoseconds: startup.remainingNanoseconds) }
+                catch { return }
+                guard let error = startup.expire() else { return }
+                // The caller can time out while this worker still owns the cleanup barrier.
+                request.cancel()
+                completion.finish(throwing: error)
+            }
+        }
+        defer { deadline?.cancel() }
+
+        let outcome = Task {
+            for try await value in results { return value }
+            throw Self.cancelledError()
+        }
+
         return try await withTaskCancellationHandler {
-            try await task.value
+            try await outcome.value
         } onCancel: {
             request.cancel()
         }
@@ -864,6 +927,7 @@ private extension XmaxRealtimeLifecycleManager {
             XmaxError.isCancellation(error) || !operation.lease.isCurrent || Task.isCancelled
 
         if operationWasCancelled {
+            let timeout = operation.generationRequest?.startup?.timeoutError
             // Cancelling a configuration request does not stop generation; explicit termination still awaits cleanup.
             if (operation.kind == .configuration || operation.lease.failureScope == nil),
                 operation.terminationTask == nil,
@@ -873,7 +937,8 @@ private extension XmaxRealtimeLifecycleManager {
                 if operation.didBeginMediaPreparation, state.connectionState == .preparing {
                     await setState(RealtimeState(connectionState: .idle))
                 }
-                throw Self.cancelledError()
+                if let timeout { await errorManager.report(timeout) }
+                throw timeout ?? Self.cancelledError()
             }
 
             let terminationTask: Task<Void, Never>
@@ -888,6 +953,8 @@ private extension XmaxRealtimeLifecycleManager {
                     ? .generation : operation.lease.failureScope ?? TerminationScope.connection
                 let pending = await requestTermination(
                     scope,
+                    error: timeout,
+                    reason: timeout.map(RealtimeReason.failure) ?? .normal,
                     origin: operation
                 )
                 terminationTask = pending.task
@@ -899,7 +966,7 @@ private extension XmaxRealtimeLifecycleManager {
             if let failure = operation.lease.failure {
                 throw failure
             }
-            throw Self.cancelledError()
+            throw timeout ?? Self.cancelledError()
         }
 
         let resolvedError = XmaxError.from(error)

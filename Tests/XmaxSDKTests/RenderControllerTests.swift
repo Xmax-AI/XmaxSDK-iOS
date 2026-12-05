@@ -195,6 +195,37 @@ final class RenderControllerTests: XCTestCase {
         XCTAssertEqual(frame.duration, CMTime(value: 1, timescale: 24))
     }
 
+    func testFirstFrameRequiresMatchingTaskMetadataWhenAgoraSupportsIt() async throws {
+        let rtcManager = RtcManagingStub()
+        rtcManager.supportsGenerationFrameMetadata = true
+        let controller = RenderController(rtcManager: rtcManager, frameInterpolationEnabled: false)
+        try controller.prepareRemoteGeneration(taskID: "current")
+        try controller.setRemoteStream(RemoteStream(roomID: "room-id", userID: "bot-user"))
+
+        let unexpected = expectation(description: "No stale or untagged first frame")
+        unexpected.isInverted = true
+        let matched = expectation(description: "Matching first frame received")
+        try controller.setRemoteMediaFrameListener { frame in
+            if frame.taskID == "current", frame.frameID == 7 {
+                matched.fulfill()
+            } else {
+                unexpected.fulfill()
+            }
+        }
+        let readiness = Task { try await controller.waitUntilRemoteFrameReady() }
+        defer { readiness.cancel() }
+        try rtcManager.emitRemoteVideoFrame(generationMetadata: .init(taskID: "old", frameID: 7))
+        try rtcManager.emitRemoteVideoFrame()
+        await fulfillment(of: [unexpected], timeout: 0.1)
+
+        try rtcManager.emitRemoteVideoFrame(
+            presentationTimeStamp: CMTime(value: 1, timescale: 24),
+            generationMetadata: .init(taskID: "current", frameID: 7)
+        )
+        await fulfillment(of: [matched], timeout: 1)
+        try await readiness.value
+    }
+
     func testClearingRemoteMediaListenerStopsVideoDelivery() async throws {
         let rtcManager = RtcManagingStub()
         let controller = RenderController(rtcManager: rtcManager)

@@ -16,6 +16,9 @@ typealias RtcRemoteVideoFrameListener = @Sendable (RealtimeVideoFrame) -> Void
 /// An engine interface separate from connection waits, timeouts, and leases.
 protocol RtcPlatform: AnyObject, Sendable {
 
+    /// Whether the engine has enabled video frame metadata for generation.
+    var supportsGenerationFrameMetadata: Bool { get }
+
     /// Keeps the app’s shared audio session active when leaving the RTC room.
     func preserveAudioSessionOnDisconnect()
 
@@ -64,12 +67,16 @@ protocol RtcPlatform: AnyObject, Sendable {
 
     /// Pushes an external video frame.
     ///
-    /// - Parameter frame: The SDK video frame.
+    /// - Parameters:
+    ///   - frame: The SDK video frame.
+    ///   - generationMetadata: The input identity attached to this frame.
     ///
+    /// - Returns: Whether the engine accepted the submission.
     /// - Throws: An error if the frame format or data is invalid.
     func pushExternalVideoFrame(
-        _ frame: VideoFrame
-    ) throws
+        _ frame: VideoFrame,
+        generationMetadata: GenerationFrameMetadata
+    ) throws -> Bool
 
     /// Pushes an external audio frame.
     ///

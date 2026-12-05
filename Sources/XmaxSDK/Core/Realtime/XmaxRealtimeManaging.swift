@@ -129,6 +129,13 @@ public protocol XmaxRealtimeManaging: Sendable {
     /// should return promptly.
     func setRoomMessageListener(_ listener: RealtimeRoomMessageListener?) async
 
+    /// Delivers video frames accepted by the Agora uplink, with the input task and frame IDs.
+    ///
+    /// Callbacks run serially on a background queue. The SDK owns the copied pixels, which can be
+    /// retained after the callback returns. Match events from this listener with remote video using
+    /// both IDs. Passing `nil` invalidates queued callbacks.
+    func setLocalMediaFrameListener(_ listener: RealtimeMediaFrameListener?) async
+
     /// Sets one listener for the result user's PCM and processed remote video.
     ///
     /// Audio is copied before remote-user mixing; video includes optional interpolation. Both use
@@ -404,6 +411,8 @@ public protocol XmaxRealtimeManaging: Sendable {
     /// A newer call to either overload replaces an unfinished generation request. The replaced call
     /// ends with cancellation after required cleanup. Requests do not replace other operation kinds.
     /// Disconnecting or closing cancels pending requests without restarting generation afterward.
+    /// The request has 30 seconds to confirm the first result frame or send an update to the active task.
+    /// The budget includes waiting for a previous request, connecting, and publishing local media.
     ///
     /// - Parameters:
     ///   - context: The generation conditions. Required for the first request; `nil` reuses cached
@@ -421,6 +430,7 @@ public protocol XmaxRealtimeManaging: Sendable {
     /// Local video file playback continues during connection and generation. An existing connection
     /// is reused. Bind the returned remote stream to a realtime video view to display results.
     /// This overload uses the same request-replacement behavior as `startGeneration(context:faceRestoration:)`.
+    /// It shares the same 30-second startup deadline.
     ///
     /// - Parameters:
     ///   - localStream: The active local media stream owned by this manager.

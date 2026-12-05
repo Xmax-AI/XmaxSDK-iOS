@@ -73,14 +73,21 @@ protocol RtcManaging: Sendable {
         for position: CameraPosition
     ) throws
 
-    /// Pushes an external video frame.
+    /// Whether the current engine can tag and recognize generation frames.
+    var supportsGenerationFrameMetadata: Bool { get }
+
+    /// Pushes an external video frame with its generation identity.
     ///
-    /// - Parameter frame: The SDK video frame.
+    /// - Parameters:
+    ///   - frame: The SDK video frame.
+    ///   - generationMetadata: The identity of this submitted frame.
     ///
+    /// - Returns: Whether the engine accepted the submission.
     /// - Throws: An error if the frame format or data is invalid.
     func pushExternalVideoFrame(
-        _ frame: VideoFrame
-    ) throws
+        _ frame: VideoFrame,
+        generationMetadata: GenerationFrameMetadata
+    ) throws -> Bool
 
     /// Pushes an external audio frame.
     ///

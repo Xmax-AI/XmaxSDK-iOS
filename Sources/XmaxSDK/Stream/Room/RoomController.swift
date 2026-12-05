@@ -19,9 +19,6 @@ actor RoomController: RoomControlling {
     /// The room signaling heartbeat.
     private let heartbeat: RoomHeartbeat
 
-    /// The shared startup timing recorder.
-    private let timing: RealtimeTiming
-
     /// The room connection phase.
     private var state = State.idle
 
@@ -62,11 +59,9 @@ actor RoomController: RoomControlling {
     ///
     /// - Parameters:
     ///   - rtcManager: The RTC manager.
-    ///   - timing: The shared startup timing recorder.
     ///   - redundantSignalingEnabled: Whether to retry and relay generation controls.
     init(
         rtcManager: any RtcManaging,
-        timing: RealtimeTiming = RealtimeTiming(),
         commandSleep: @escaping @Sendable (UInt64) async throws -> Void = {
             try await Task.sleep(nanoseconds: $0)
         },
@@ -84,14 +79,12 @@ actor RoomController: RoomControlling {
             relayMessage: relayMessage
         )
         heartbeat = RoomHeartbeat(rtcManager: rtcManager)
-        self.timing = timing
     }
 
     /// Creates a room controller with a heartbeat dependency.
     init(
         rtcManager: any RtcManaging,
         heartbeat: RoomHeartbeat,
-        timing: RealtimeTiming = RealtimeTiming(),
         commandSleep: @escaping @Sendable (UInt64) async throws -> Void = {
             try await Task.sleep(nanoseconds: $0)
         },
@@ -109,7 +102,6 @@ actor RoomController: RoomControlling {
             relayMessage: relayMessage
         )
         self.heartbeat = heartbeat
-        self.timing = timing
     }
 
     /// Joins a realtime room while checking operation validity.
@@ -147,7 +139,7 @@ actor RoomController: RoomControlling {
         heartbeat.stop()
 
         do {
-            timing.beginRoomJoin()
+            RealtimeStartup.current?.recordStage(.roomJoin)
             try await rtcManager.joinRoom(
                 configuration: RoomJoinConfiguration(
                     roomID: connection.roomID,
@@ -155,7 +147,7 @@ actor RoomController: RoomControlling {
                     token: connection.token
                 )
             )
-            timing.finishRoomJoin()
+            RealtimeStartup.current?.recordStage(nil)
             try ensureActive()
             guard case .joining(let currentID) = state,
                 currentID == operationID,

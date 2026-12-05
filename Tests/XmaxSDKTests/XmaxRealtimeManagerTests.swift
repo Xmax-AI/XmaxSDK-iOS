@@ -1500,6 +1500,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
             components.rtcManager.emitRemoteVideoAvailable(
                 stream: RemoteStream(roomID: "room-id", userID: "bot-user")
             )
+            await waitForRemoteFrameListener(rtcManager: components.rtcManager)
             try components.rtcManager.emitRemoteVideoFrame()
             try await replacement.value
             do {
@@ -1665,15 +1666,16 @@ final class XmaxRealtimeManagerTests: XCTestCase {
     }
 
     func testGenerationLifecycleTransitionsAndUpdatesCondition() async throws {
-        let components = makeComponents()
+        let timing = RealtimeTimingTestRecorder()
+        let components = makeComponents(timing: timing.timing)
         let localStream = try await components.manager.createLocalCameraStream(
             videoFormat: videoFormat,
             position: .front
         )
-        _ = try await components.manager.connect(localStream: localStream)
 
         let startTask = Task {
-            try await components.manager.startGeneration(
+            _ = try await components.manager.startGeneration(
+                localStream: localStream,
                 context: RealtimeContext(prompt: "first")
             )
         }
@@ -1689,8 +1691,17 @@ final class XmaxRealtimeManagerTests: XCTestCase {
                 roomID: "room-id",
                 userID: "bot-user"
             ))
+        await waitForRemoteFrameListener(rtcManager: components.rtcManager)
         try components.rtcManager.emitRemoteVideoFrame()
         try await startTask.value
+
+        let startupLogs = timing.logs
+        XCTAssertEqual(startupLogs.count, 1)
+        let startupLog = try XCTUnwrap(startupLogs.first)
+        XCTAssertFalse(startupLog.contains(RealtimeTiming.Stage.previousCleanup.label))
+        for stage in RealtimeTiming.Stage.allCases where stage != .previousCleanup {
+            XCTAssertTrue(startupLog.contains(stage.label), "Missing startup stage: \(stage)")
+        }
 
         let generatingState = await components.manager.currentState
         XCTAssertEqual(generatingState.connectionState, .generating)
@@ -1706,6 +1717,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         )
         XCTAssertEqual(changeEvent["uid"] as? String, taskID)
         XCTAssertNil(changeEvent["condition_version"])
+        XCTAssertEqual(timing.logs, startupLogs)
 
         await components.manager.disconnect()
         let stoppedState = await components.manager.currentState
@@ -2495,7 +2507,8 @@ private extension XmaxRealtimeManagerTests {
         frameInterpolationEnabled: Bool = false,
         frameInterpolationSupported: Bool = false,
         initialQualityLevel: RealtimeQualityLevel = .l1,
-        isAdaptiveQualityEnabled: Bool = true
+        isAdaptiveQualityEnabled: Bool = true,
+        timing: RealtimeTiming = RealtimeTiming()
     ) -> Components {
         let errorManager = XmaxRealtimeErrorManager()
         let mediaService = MediaServicingStub(
@@ -2603,7 +2616,8 @@ private extension XmaxRealtimeManagerTests {
                     interactionController: mediaController,
                     streamController: streamController,
                     renderController: renderController
-                )
+                ),
+                timing: timing
             ),
             connectionManager: connectionManager,
             mediaController: mediaController,

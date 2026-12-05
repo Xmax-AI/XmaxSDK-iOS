@@ -54,6 +54,9 @@ struct XmaxLogger: Sendable {
     /// Realtime lifecycle logs.
     static let realtime = Self(category: "Realtime")
 
+    /// Realtime startup performance logs.
+    static let timing = Self(category: "Timing")
+
     /// RTC transport logs.
     static let rtc = Self(category: "RTC")
 

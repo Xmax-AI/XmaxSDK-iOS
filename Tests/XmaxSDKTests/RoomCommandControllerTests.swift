@@ -190,7 +190,7 @@ final class RoomCommandControllerTests: XCTestCase {
         }
     }
 
-    func testHTTPCompletionDoesNotCompleteRTCOrStopRetries() async throws {
+    func testHTTPCompletesCommandWhileRTCRetriesContinue() async throws {
         let clock = CommandTestClock()
         let rtc = CommandTestTransport(held: true)
         let http = CommandTestRelay()
@@ -198,11 +198,9 @@ final class RoomCommandControllerTests: XCTestCase {
         let controller = RoomCommandController(sendMessage: rtc.send, sleep: clock.sleep, relayMessage: http.send)
         let sent = try await command(controller)
         let observer = Task { try await sent.value; completed.set() }
-        await eventually { http.completed == 1 && clock.waiterCount == 6 }
-        XCTAssertFalse(completed.value)
+        await eventually { completed.value && clock.waiterCount == 6 }
         clock.advance(to: 300_000_000)
         await eventually { rtc.messages.count == 2 }
-        XCTAssertFalse(completed.value)
         rtc.finish()
         try await observer.value
         await controller.close()
@@ -272,20 +270,32 @@ final class RoomCommandControllerTests: XCTestCase {
         await eventually { http.cancelled == 1 }
     }
 
-    func testInitialRTCFailureCancelsIndependentHTTPRequest() async throws {
-        let (stream, continuation) = AsyncThrowingStream<Void, any Error>.makeStream()
-        let http = CommandTestRelay(held: true)
+    func testHTTPRecoversInitialRTCFailure() async throws {
+        let http = CommandTestRelay()
+        let failure = XmaxError(code: .rtcError, message: "Send failed")
         let controller = RoomCommandController(
-            sendMessage: { _ in Task { for try await _ in stream {} } },
+            sendMessage: { _ in throw failure },
+            relayMessage: http.send
+        )
+        try await command(controller).value
+        XCTAssertEqual(http.messages.count, 1)
+        await controller.close()
+    }
+
+    func testBothTransportsFailAfterRTCRetryDeadline() async throws {
+        let clock = CommandTestClock()
+        let failure = XmaxError(code: .rtcError, message: "Send failed")
+        let http = CommandTestRelay(failure: XmaxError(code: .networkError, message: "Offline"))
+        let controller = RoomCommandController(
+            sendMessage: { _ in throw failure },
+            sleep: clock.sleep,
             relayMessage: http.send
         )
         let sent = try await command(controller)
-        await eventually { http.messages.count == 1 }
-        let failure = XmaxError(code: .rtcError, message: "Send failed")
-        continuation.finish(throwing: failure)
-        do { try await sent.value; XCTFail("Initial RTC failure must propagate") }
+        await eventually { http.completed == 1 && clock.waiterCount == 6 }
+        clock.advance(to: 6_000_000_000)
+        do { try await sent.value; XCTFail("Exhausted delivery must propagate the RTC error") }
         catch { XCTAssertEqual(error as? XmaxError, failure) }
-        await eventually { http.cancelled == 1 }
         await controller.close()
     }
 

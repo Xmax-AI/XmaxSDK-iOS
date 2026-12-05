@@ -10,6 +10,7 @@ final class RenderControllingStub: RenderControlling {
 
     func setRemoteStream(_ stream: RemoteStream?) throws {}
     func setRemoteMediaFrameListener(_ listener: RealtimeMediaFrameListener?) throws {}
+    func prepareRemoteGeneration(taskID: String) throws {}
     func registerRemoteTrack(
         _ track: RealtimeVideoTrack,
         resolvedMediaSize: CGSize,

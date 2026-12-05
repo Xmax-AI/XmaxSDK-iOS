@@ -18,73 +18,130 @@ final class RealtimeTimingTests: XCTestCase {
         super.tearDown()
     }
 
-    func testStartupHasFourSiblingStagesUnderTotalDuration() {
+    func testStartupSumsNineVisitedStagesAndStopsAtTheFirstFrame() throws {
         XmaxLogger.configure(options: [], language: .chinese)
-        let state = RealtimeTiming.State(
-            startedAt: 0,
-            sessionStartedAt: 1000000,
-            sessionFinishedAt: 151000000,
-            roomJoinStartedAt: 152000000,
-            roomJoinFinishedAt: 312000000,
-            publicationStartedAt: 312000000,
-            publicationFinishedAt: 312400000,
-            signalStartedAt: 320000000,
-            firstFrameAt: 1320000000,
-            readyAt: 1321000000
-        )
+        let recorder = RealtimeTimingTestRecorder()
+        let startup = RealtimeStartup(timing: recorder.timing)
+        let phases: [(RealtimeTiming.Stage, UInt64)] = [
+            (.previousCleanup, 2), (.localStreamPreparation, 3), (.sessionCreation, 10),
+            (.rtcInitialization, 1), (.localStreamPreparation, 2), (.roomJoin, 8), (.publication, 4),
+            (.startSignalSubmission, 3), (.remoteStreamWait, 7), (.firstFrame, 60)
+        ]
+        for (stage, elapsed) in phases {
+            startup.recordStage(stage)
+            recorder.advance(milliseconds: elapsed)
+        }
 
-        XCTAssertEqual(RealtimeTiming.format(state), """
-        实时生成启动耗时 (Realtime Generation Startup Timing)
-        └─ 总耗时：1321.0 ms
-           ├─ 创建会话：150.0 ms
-           ├─ RTC 进房：160.0 ms
-           ├─ 发布本地流：0.4 ms
-           └─ 首帧到达：1000.0 ms
-        """)
+        try startup.confirmFirstFrame()
+        recorder.advance(milliseconds: 100)
+        startup.report()
+        startup.report()
+        XCTAssertNil(startup.expire())
+        XCTAssertEqual(recorder.logs, ["""
+        实时生成启动耗时
+        ├─ 总耗时：100.0 ms
+        ├─ 等待上一轮清理：2.0 ms
+        ├─ 准备本地流：5.0 ms
+        ├─ 创建会话：10.0 ms
+        ├─ 初始化 RTC：1.0 ms
+        ├─ RTC 入房：8.0 ms
+        ├─ 发布本地流：4.0 ms
+        ├─ 提交开始信令：3.0 ms
+        ├─ 等待远端流：7.0 ms
+        └─ 等待首帧：60.0 ms
+        """])
     }
 
-    func testReusedConnectionDoesNotInventConnectionDurations() {
+    func testOverlappingAttemptsKeepTheirOwnStages() {
         XmaxLogger.configure(options: [], language: .english)
-        let state = RealtimeTiming.State(
-            startedAt: 0,
-            signalStartedAt: 1000000,
-            firstFrameAt: 501000000,
-            readyAt: 502000000
-        )
+        let recorder = RealtimeTimingTestRecorder()
+        let first = recorder.timing.makeAttempt()
+        first.recordStage(.sessionCreation)
+        recorder.advance(milliseconds: 5)
 
-        XCTAssertEqual(RealtimeTiming.format(state), """
-        实时生成启动耗时 (Realtime Generation Startup Timing)
-        └─ Total Duration: 502.0 ms
-           ├─ Session Creation: —
-           ├─ RTC Room Join: —
-           ├─ Local Stream Publication: —
-           └─ First Frame Arrival: 500.0 ms
+        let reused = recorder.timing.makeAttempt()
+        reused.recordStage(.startSignalSubmission)
+        recorder.advance(milliseconds: 2)
+        reused.recordStage(.firstFrame)
+        recorder.advance(milliseconds: 11)
+        reused.stop()
+        reused.report()
+        first.report(error: XmaxError(code: .rtcError, message: "session failed"))
+
+        XCTAssertEqual(recorder.logs.first, """
+        Realtime Generation Startup Timing
+        ├─ Total: 13.0 ms
+        ├─ Start Signal Submission: 2.0 ms
+        └─ First Frame Wait: 11.0 ms
         """)
+        XCTAssertTrue(recorder.logs.last?.contains("Pending Stage: Session Creation") == true)
+        XCTAssertTrue(recorder.logs.last?.contains("Session Creation: 18.0 ms") == true)
+        XCTAssertFalse(recorder.logs.last?.contains("Start Signal Submission") == true)
     }
 
-    func testFailureKeepsCompletedStagesAndMeasuresPendingStage() {
-        XmaxLogger.configure(options: [], language: .chinese)
-        let state = RealtimeTiming.State(
-            startedAt: 0,
-            sessionStartedAt: 0,
-            sessionFinishedAt: 100000000,
-            roomJoinStartedAt: 100000000,
-            roomJoinFinishedAt: 200000000,
-            publicationStartedAt: 200000000,
-            failureAt: 205000000
-        )
-        let message = RealtimeTiming.formatFailure(
-            state,
-            error: XmaxError(code: .rtcError, message: "publish failed")
-        )
+    func testTimeoutFreezesThePendingStageBeforeRollback() throws {
+        XmaxLogger.configure(options: [], language: .english)
+        let recorder = RealtimeTimingTestRecorder()
+        let startup = RealtimeStartup(timing: recorder.timing)
+        startup.recordStage(.sessionCreation)
+        recorder.advance(milliseconds: 100)
+        startup.recordStage(.firstFrame)
+        recorder.advance(milliseconds: 29_900)
+        let error = try XCTUnwrap(startup.expire())
+        recorder.advance(milliseconds: 150)
+        startup.recordStage(.roomJoin)
+        startup.report(error: error)
 
-        XCTAssertTrue(message.contains("停留阶段：发布本地流"))
-        XCTAssertTrue(message.contains("创建会话：100.0 ms"))
-        XCTAssertTrue(message.contains("RTC 进房：100.0 ms"))
-        XCTAssertTrue(message.contains("发布本地流：5.0 ms"))
-        XCTAssertTrue(message.contains("首帧到达：—"))
-        XCTAssertTrue(message.contains("│  ├─ 创建会话：100.0 ms"))
-        XCTAssertTrue(message.contains("│  └─ 首帧到达：—"))
-        XCTAssertFalse(message.contains("结果流确认"))
+        XCTAssertEqual(error.code, .timeout)
+        XCTAssertEqual(error.message, "Realtime generation startup timed out while waiting for the first frame.")
+        XCTAssertEqual(recorder.logs, ["""
+        Incomplete Realtime Generation Startup Timing
+        ├─ Elapsed: 30000.0 ms
+        ├─ Pending Stage: First Frame Wait
+        ├─ Session Creation: 100.0 ms
+        ├─ First Frame Wait: 29900.0 ms
+        └─ Failure Reason: \(error.message)
+        """])
+    }
+
+    func testConditionUpdateUsesTheThirtySecondBudgetWithoutATimingLog() throws {
+        let recorder = RealtimeTimingTestRecorder()
+        let startup = RealtimeStartup(timing: recorder.timing)
+        startup.recordStage(.previousCleanup)
+        recorder.advance(milliseconds: 200)
+        startup.markConditionUpdate()
+        XCTAssertEqual(startup.remainingNanoseconds, 29_800_000_000)
+
+        recorder.advance(milliseconds: 29_800)
+        XCTAssertEqual(startup.remainingNanoseconds, 0)
+        let error = try XCTUnwrap(startup.expire())
+        XCTAssertEqual(error, XmaxError(
+            code: .timeout,
+            message: "Realtime generation timed out while updating the generation conditions."
+        ))
+        startup.report(error: error)
+        XCTAssertTrue(recorder.logs.isEmpty)
+    }
+}
+
+/// A deterministic clock and log sink for timing tests.
+final class RealtimeTimingTestRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var now: UInt64 = 0
+    private var messages: [String] = []
+
+    var timing: RealtimeTiming {
+        RealtimeTiming(
+            clock: { self.lock.withLock { self.now } },
+            log: { message in self.lock.withLock { self.messages.append(message) } }
+        )
+    }
+
+    var logs: [String] {
+        lock.withLock { messages }
+    }
+
+    func advance(milliseconds: UInt64) {
+        lock.withLock { now += milliseconds * 1_000_000 }
     }
 }

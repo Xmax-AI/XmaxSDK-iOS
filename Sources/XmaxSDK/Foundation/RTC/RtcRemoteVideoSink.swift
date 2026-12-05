@@ -84,13 +84,23 @@ final class RtcRemoteVideoSink: NSObject, AgoraVideoFrameDelegate, @unchecked Se
             return true
         }
 
+        // Agora only guarantees the SEI buffer's lifetime during this callback.
+        let metadataSize = Int(frame.metadataSize)
+        let metadata: GenerationFrameMetadata?
+        if let bytes = frame.metadataBuffer, (1...GenerationFrameMetadata.maximumSize).contains(metadataSize) {
+            metadata = GenerationFrameMetadata.decode(Data(bytes: bytes, count: metadataSize))
+        } else {
+            metadata = nil
+        }
+
         listener(
             RealtimeVideoFrame(
                 pixelBuffer: buffer,
                 presentationTimeStamp: CMTime(
                     value: frame.renderTimeMs,
                     timescale: 1000
-                )
+                ),
+                generationMetadata: metadata
             )
         )
         return true

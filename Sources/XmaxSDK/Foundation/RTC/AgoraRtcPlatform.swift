@@ -17,6 +17,11 @@ final class AgoraRtcPlatform: RtcPlatform, @unchecked Sendable {
     /// The initialized Agora engine.
     let engine: AgoraRtcEngineKit
 
+    /// Reserves the SEI payload size while metadata itself is supplied on each frame.
+    private let metadataSource: AgoraFrameMetadataSource
+
+    let supportsGenerationFrameMetadata: Bool
+
     /// The lock serializing engine configuration and room operations.
     let lock = NSRecursiveLock()
 
@@ -40,6 +45,9 @@ final class AgoraRtcPlatform: RtcPlatform, @unchecked Sendable {
         engine: AgoraRtcEngineKit
     ) {
         self.engine = engine
+        let source = AgoraFrameMetadataSource()
+        metadataSource = source
+        supportsGenerationFrameMetadata = engine.setMediaMetadataDataSource(source, with: .video)
     }
 
     /// Creates an Agora engine with default camera and microphone capture disabled.
@@ -193,15 +201,22 @@ final class AgoraRtcPlatform: RtcPlatform, @unchecked Sendable {
 
     /// Pushes an external video frame.
     ///
-    /// - Parameter frame: The SDK video frame.
+    /// - Parameters:
+    ///   - frame: The SDK video frame.
+    ///   - generationMetadata: The task and frame identity carried in SEI.
     ///
+    /// - Returns: Whether Agora accepted the submission.
     /// - Throws: An error if the frame format or data is invalid.
     func pushExternalVideoFrame(
-        _ frame: VideoFrame
-    ) throws {
+        _ frame: VideoFrame,
+        generationMetadata: GenerationFrameMetadata
+    ) throws -> Bool {
         try lock.withLock {
             let converted = try videoFrameCache.frame(for: frame)
-            _ = withExtendedLifetime(converted) {
+            let metadata = generationMetadata.encode()
+            converted.value.metadataBuffer = metadata
+            converted.value.metadataSize = Int32(metadata?.count ?? 0)
+            return withExtendedLifetime(converted) {
                 engine.pushExternalVideoFrame(
                     converted.value,
                     videoTrackId: 0
@@ -316,5 +331,14 @@ final class AgoraRtcPlatform: RtcPlatform, @unchecked Sendable {
             result,
             operation: "setVideoEncoderConfiguration"
         )
+    }
+}
+
+/// Agora obtains the buffer limit here and reads the actual bytes from the submitted video frame.
+private final class AgoraFrameMetadataSource: NSObject, AgoraMediaMetadataDataSource {
+    func metadataMaxSize() -> Int { GenerationFrameMetadata.maximumSize }
+
+    func readyToSendMetadata(atTimestamp timestamp: TimeInterval, sourceType: AgoraVideoSourceType) -> Data? {
+        nil
     }
 }

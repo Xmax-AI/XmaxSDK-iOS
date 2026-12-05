@@ -97,6 +97,106 @@ final class XmaxRealtimeLifecycleManagerTests: XCTestCase {
         XCTAssertEqual(events.values, ["first", "latest"])
     }
 
+    func testStartupDeadlineIncludesThePreviousRequestsCleanup() async throws {
+        let cleanupGate = LifecycleFailureGate()
+        let events = XmaxRealtimeLifecycleManagerEventRecorder()
+        let timingLogs = XmaxRealtimeLifecycleManagerEventRecorder()
+        let lifecycle = XmaxRealtimeLifecycleManager(
+            errorManager: XmaxRealtimeErrorManager(),
+            cleanup: { _, _ in
+                await cleanupGate.wait()
+                return .init(sessionID: "session", hasLocalMedia: true)
+            }
+        )
+        let first = Task {
+            try await lifecycle.run(kind: .generation, failureScope: .connection) { token in
+                try await lifecycle.commit(RealtimeState(connectionState: .connected, sessionID: "session"), token: token)
+                events.append("first")
+                try await Task.sleep(nanoseconds: 30_000_000_000)
+            }
+        }
+        await waitUntil { events.values == ["first"] }
+        let watchdog = Task {
+            try await Task.sleep(nanoseconds: 2_000_000_000)
+            await cleanupGate.release()
+        }
+        defer { watchdog.cancel() }
+
+        let startup = RealtimeStartup(timing: RealtimeTiming(log: timingLogs.append), timeoutNanoseconds: 100_000_000)
+        do {
+            try await lifecycle.run(kind: .generation, startup: startup) { _ in
+                events.append("timed-out request")
+            }
+            XCTFail("Expected timeout before the previous request finished cleanup")
+        } catch {
+            let failure = XmaxError.from(error)
+            XCTAssertEqual(failure.code, .timeout)
+            XCTAssertTrue(failure.message.contains("previous request"))
+        }
+        let isCleaningUp = await cleanupGate.isWaiting
+        XCTAssertTrue(isCleaningUp)
+        XCTAssertEqual(events.values, ["first"])
+        XCTAssertEqual(timingLogs.values.count, 1)
+        XCTAssertTrue(timingLogs.values.first?.contains(RealtimeTiming.Stage.previousCleanup.label) == true)
+
+        let retry = Task {
+            try await lifecycle.run(kind: .generation) { _ in events.append("retry") }
+        }
+        await cleanupGate.release()
+        try await retry.value
+        do { try await first.value; XCTFail("Expected first request cancellation") }
+        catch { XCTAssertEqual(XmaxError.from(error).code, .cancelled) }
+        XCTAssertEqual(events.values, ["first", "retry"])
+    }
+
+    func testStartupDeadlineReportsThePendingFirstFrameAndStartsCleanup() async {
+        let probe = XmaxRealtimeLifecycleManagerProbe()
+        let lifecycle = makeCoordinator(probe: probe)
+        let startup = RealtimeStartup(timeoutNanoseconds: 200_000_000)
+        do {
+            try await lifecycle.run(kind: .generation, failureScope: .connection, startup: startup) { token in
+                try await lifecycle.commit(RealtimeState(connectionState: .connected, sessionID: "session"), token: token)
+                RealtimeStartup.current?.recordStage(.firstFrame)
+                try await Task.sleep(nanoseconds: 30_000_000_000)
+            }
+            XCTFail("Expected first-frame timeout")
+        } catch {
+            let failure = XmaxError.from(error)
+            XCTAssertEqual(failure.code, .timeout)
+            XCTAssertTrue(failure.message.contains("waiting for the first frame"))
+        }
+        await waitUntil { await probe.cleanupScopes == [.connection] }
+    }
+
+    func testConditionUpdateDeadlinePreservesTheTaskAndDoesNotLogTiming() async throws {
+        let probe = XmaxRealtimeLifecycleManagerProbe()
+        let lifecycle = makeCoordinator(probe: probe)
+        let active = RealtimeState(connectionState: .generating, sessionID: "session", taskID: "active")
+        try await lifecycle.run(kind: .generation) { token in
+            try await lifecycle.complete(active, token: token)
+        }
+
+        let logs = XmaxRealtimeLifecycleManagerEventRecorder()
+        let update = RealtimeStartup(timing: RealtimeTiming(log: logs.append), timeoutNanoseconds: 100_000_000)
+        do {
+            try await lifecycle.run(kind: .generation, startup: update) { _ in
+                try await Task.sleep(nanoseconds: 30_000_000_000)
+            }
+            XCTFail("Expected condition update timeout")
+        } catch {
+            XCTAssertEqual(XmaxError.from(error), XmaxError(
+                code: .timeout,
+                message: "Realtime generation timed out while updating the generation conditions."
+            ))
+        }
+        try await lifecycle.run(kind: .generation) { _ in }
+        let state = await lifecycle.currentState
+        let scopes = await probe.cleanupScopes
+        XCTAssertEqual(state, active)
+        XCTAssertTrue(scopes.isEmpty)
+        XCTAssertTrue(logs.values.isEmpty)
+    }
+
     func testReplacementDuringConnectionSetupReleasesTheIncompleteConnection() async throws {
         let events = XmaxRealtimeLifecycleManagerEventRecorder()
         let probe = XmaxRealtimeLifecycleManagerProbe()

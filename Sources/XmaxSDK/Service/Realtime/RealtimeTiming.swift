@@ -3,396 +3,264 @@
 //  XmaxSDK
 //
 //  Author: 翁跃庭 (Yueting Weng)
-//  GitHub: https://github.com/Xmax-AI/XmaxSDK-iOS
 //
 //  Copyright (c) 2026 XMAX.AI PTE. LTD.
 //
 
 import Foundation
 
-/// Records the durations of realtime generation startup stages.
-final class RealtimeTiming: @unchecked Sendable {
+/// A public generation request's deadline and startup timeline, inherited by its worker tasks.
+final class RealtimeStartup: @unchecked Sendable {
+    @TaskLocal static var current: RealtimeStartup?
 
-    /// The lock protecting stage timestamps across threads.
+    private let attempt: RealtimeTiming.Attempt
+    private let timeoutNanoseconds: UInt64
     private let lock = NSLock()
+    private var armed = true
+    private var failure: XmaxError?
 
-    /// The timing record for the current generation startup.
-    private var state = State()
+    init(timing: RealtimeTiming = RealtimeTiming(), timeoutNanoseconds: UInt64 = 30_000_000_000) {
+        attempt = timing.makeAttempt()
+        self.timeoutNanoseconds = timeoutNanoseconds
+    }
 
-    /// Begins a new startup measurement.
-    func begin() {
+    var remainingNanoseconds: UInt64 {
+        let elapsed = attempt.elapsedNanoseconds
+        return elapsed < timeoutNanoseconds ? timeoutNanoseconds - elapsed : 0
+    }
+
+    var requestTimeout: TimeInterval? {
         lock.withLock {
-            state = State(startedAt: Self.now)
+            guard armed else { return nil }
+            return max(Double(remainingNanoseconds) / 1_000_000_000, 0.001)
         }
     }
 
-    /// Records the start of server session creation.
-    func beginSessionCreation() {
+    var timeoutError: XmaxError? {
+        lock.withLock { failure }
+    }
+
+    func recordStage(_ stage: RealtimeTiming.Stage?) {
+        attempt.recordStage(stage)
+    }
+
+    func markConditionUpdate() {
+        attempt.markConditionUpdate()
+    }
+
+    /// Freezes the timeline and disarms the deadline at the same point.
+    func confirmFirstFrame() throws {
+        try lock.withLock {
+            if let failure { throw failure }
+            attempt.stop()
+            armed = false
+        }
+    }
+
+    func disarm() {
+        lock.withLock { armed = false }
+    }
+
+    /// Claims the timeout before cancelling the worker, preserving its stage for the caller and log.
+    func expire() -> XmaxError? {
         lock.withLock {
-            state.sessionStartedAt = Self.now
+            guard armed else { return nil }
+            armed = false
+            let error = attempt.timeout()
+            failure = error
+            return error
         }
     }
 
-    /// Records the completion of server session creation.
-    func finishSessionCreation() {
-        lock.withLock {
-            state.sessionFinishedAt = Self.now
-        }
-    }
-
-    /// Records the start of RTC room join.
-    func beginRoomJoin() {
-        lock.withLock {
-            state.roomJoinStartedAt = Self.now
-        }
-    }
-
-    /// Records the completion of RTC room join.
-    func finishRoomJoin() {
-        lock.withLock {
-            state.roomJoinFinishedAt = Self.now
-        }
-    }
-
-    /// Records the start of local stream publication.
-    func beginLocalPublication() {
-        lock.withLock {
-            state.publicationStartedAt = Self.now
-        }
-    }
-
-    /// Records the completion of local stream publication.
-    func finishLocalPublication() {
-        lock.withLock {
-            state.publicationFinishedAt = Self.now
-        }
-    }
-
-    /// Records when generation signaling begins for a task.
-    ///
-    /// - Parameter taskID: The identifier of the generation task being measured.
-    func beginSignal(
-        taskID: String
-    ) {
-        lock.withLock {
-            state.taskID = taskID
-            state.signalStartedAt = Self.now
-            state.firstFrameAt = nil
-        }
-    }
-
-    /// Records when the current task's first remote frame is ready for display.
-    ///
-    /// - Parameter taskID: The frame's task identifier. Notifications for other tasks are ignored.
-    func finishFirstFrame(
-        taskID: String
-    ) {
-        lock.withLock {
-            guard state.taskID == taskID else {
-                return
-            }
-            state.firstFrameAt = Self.now
-        }
-    }
-
-    /// Logs the completed startup measurement when performance logging is enabled.
-    ///
-    /// - Parameter taskID: The completed task identifier. Notifications for other tasks are
-    ///   ignored.
-    func finish(
-        taskID: String
-    ) {
-        let snapshot = lock.withLock { () -> State? in
-            guard state.taskID == taskID, state.startedAt != nil else {
-                return nil
-            }
-            state.readyAt = Self.now
-            return state
-        }
-        guard let snapshot else {
-            return
-        }
-
-        XmaxLogger.realtime.info(
-            message: Self.format(snapshot),
-            option: .performance
-        )
-    }
-
-    /// Logs an incomplete startup measurement when performance logging is enabled.
-    ///
-    /// Cancellation is not recorded as a failure.
-    ///
-    /// - Parameter error: The error that prevented startup from completing.
-    func finishFailure(
-        _ error: any Error
-    ) {
-        let xmaxError = XmaxError.from(error)
-        guard xmaxError.code != .cancelled else {
-            return
-        }
-
-        let snapshot = lock.withLock { () -> State? in
-            guard state.startedAt != nil else {
-                return nil
-            }
-            state.failureAt = Self.now
-            return state
-        }
-        guard let snapshot else {
-            return
-        }
-
-        XmaxLogger.realtime.info(
-            message: Self.formatFailure(
-                snapshot,
-                error: xmaxError
-            ),
-            option: .performance
-        )
+    func report(error: (any Error)? = nil) {
+        attempt.report(error: error)
     }
 }
 
-extension RealtimeTiming {
+/// Creates independent startup timelines with a shared monotonic clock and log output.
+struct RealtimeTiming: Sendable {
+    private let clock: @Sendable () -> UInt64
+    private let log: @Sendable (String) -> Void
 
-    /// The stage timestamps and task identifier for one startup, using monotonic nanoseconds.
-    struct State {
-
-        /// The start of the generation startup request.
-        var startedAt: UInt64?
-
-        /// The start of server session creation.
-        var sessionStartedAt: UInt64?
-
-        /// The completion of server session creation.
-        var sessionFinishedAt: UInt64?
-
-        /// The start of RTC room join.
-        var roomJoinStartedAt: UInt64?
-
-        /// The completion of RTC room join.
-        var roomJoinFinishedAt: UInt64?
-
-        /// The start of local stream publication.
-        var publicationStartedAt: UInt64?
-
-        /// The completion of local stream publication.
-        var publicationFinishedAt: UInt64?
-
-        /// The start of generation signaling.
-        var signalStartedAt: UInt64?
-
-        /// The time the first result frame becomes ready.
-        var firstFrameAt: UInt64?
-
-        /// The completion of generation startup.
-        var readyAt: UInt64?
-
-        /// The time startup fails.
-        var failureAt: UInt64?
-
-        /// The generation task associated with this timing record.
-        var taskID: String?
+    init(
+        clock: @escaping @Sendable () -> UInt64 = { DispatchTime.now().uptimeNanoseconds },
+        log: @escaping @Sendable (String) -> Void = {
+            XmaxLogger.timing.info(message: $0, option: .performance)
+        }
+    ) {
+        self.clock = clock
+        self.log = log
     }
 
-    /// Formats the timing summary for a completed startup.
-    ///
-    /// - Parameter state: The recorded startup and stage timestamps.
-    ///
-    /// - Returns: A timing summary, or an unavailable message if required timestamps are missing.
-    static func format(
-        _ state: State
-    ) -> String {
-        guard let startedAt = state.startedAt,
-            state.firstFrameAt != nil,
-            let readyAt = state.readyAt
-        else {
-            return "实时生成启动耗时不可用 (Realtime Generation Startup Timing Unavailable)"
+    func makeAttempt() -> Attempt {
+        Attempt(clock: clock, log: log)
+    }
+
+    /// The stages shared with Android's startup logs.
+    enum Stage: CaseIterable, Sendable {
+        case previousCleanup
+        case sessionCreation
+        case rtcInitialization
+        case localStreamPreparation
+        case roomJoin
+        case publication
+        case startSignalSubmission
+        case remoteStreamWait
+        case firstFrame
+
+        private var descriptions: (chinese: String, english: String, action: String) {
+            switch self {
+            case .previousCleanup: ("等待上一轮清理", "Previous Request Cleanup", "waiting for the previous request to finish cleanup")
+            case .sessionCreation: ("创建会话", "Session Creation", "creating the session")
+            case .rtcInitialization: ("初始化 RTC", "RTC Initialization", "initializing RTC")
+            case .localStreamPreparation: ("准备本地流", "Local Stream Preparation", "preparing the local stream")
+            case .roomJoin: ("RTC 入房", "RTC Room Join", "joining the RTC room")
+            case .publication: ("发布本地流", "Local Stream Publication", "publishing the local stream")
+            case .startSignalSubmission: ("提交开始信令", "Start Signal Submission", "submitting the start command")
+            case .remoteStreamWait: ("等待远端流", "Remote Stream Wait", "waiting for the remote stream")
+            case .firstFrame: ("等待首帧", "First Frame Wait", "waiting for the first frame")
+            }
         }
 
-        let lines =
-            [
-                "实时生成启动耗时 (Realtime Generation Startup Timing)",
-                "└─ \(XmaxLogger.localized("总耗时：", "Total Duration: "))\(duration(startedAt, readyAt))"
-            ] + stageDetails(state)
-        return lines.joined(separator: "\n")
-    }
-
-    /// Formats the timing summary for an incomplete startup.
-    ///
-    /// - Parameters:
-    ///   - state: The failure timestamp and available stage timestamps.
-    ///   - error: The SDK error that prevented startup from completing.
-    ///
-    /// - Returns: The elapsed time, stage durations, current stage, and failure reason.
-    static func formatFailure(
-        _ state: State,
-        error: XmaxError
-    ) -> String {
-        guard let startedAt = state.startedAt, let failureAt = state.failureAt else {
-            return "实时生成启动失败耗时不可用 (Realtime Generation Startup Failure Timing Unavailable)"
+        var label: String {
+            XmaxLogger.localized(descriptions.chinese, descriptions.english)
         }
 
-        let lines =
-            [
-                "实时生成启动未完成耗时 (Incomplete Realtime Generation Startup Timing)",
-                "├─ \(XmaxLogger.localized("已耗时：", "Elapsed Time: "))\(duration(startedAt, failureAt))"
-            ]
-            + stageDetails(
-                state,
-                failureAt: failureAt
-            ) + [
-                "├─ \(XmaxLogger.localized("停留阶段：", "Current Stage: "))\(pendingStage(state))",
-                "└─ \(XmaxLogger.localized("失败原因：", "Failure Reason: "))\(error.localizedDescription)"
-            ]
-        return lines.joined(separator: "\n")
-    }
-}
-
-private extension RealtimeTiming {
-
-    /// The current monotonic clock time, in nanoseconds.
-    static var now: UInt64 {
-        DispatchTime.now().uptimeNanoseconds
-    }
-
-    /// Formats the startup stage durations.
-    ///
-    /// - Parameters:
-    ///   - state: The recorded startup timestamps.
-    ///   - failureAt: The failure timestamp used as the end of unfinished stages, if supplied.
-    ///
-    /// - Returns: The stage detail lines for the timing summary.
-    static func stageDetails(
-        _ state: State,
-        failureAt: UInt64? = nil
-    ) -> [String] {
-        let stages: [(String, UInt64?, UInt64?)] = [
-            (
-                XmaxLogger.localized(
-                    "创建会话：",
-                    "Session Creation: "
-                ),
-                state.sessionStartedAt, state.sessionFinishedAt
-            ),
-            (
-                XmaxLogger.localized(
-                    "RTC 进房：",
-                    "RTC Room Join: "
-                ),
-                state.roomJoinStartedAt, state.roomJoinFinishedAt
-            ),
-            (
-                XmaxLogger.localized(
-                    "发布本地流：",
-                    "Local Stream Publication: "
-                ),
-                state.publicationStartedAt, state.publicationFinishedAt
-            ),
-            (
-                XmaxLogger.localized(
-                    "首帧到达：",
-                    "First Frame Arrival: "
-                ),
-                state.signalStartedAt, state.firstFrameAt
-            )
-        ]
-
-        return stages.enumerated().map { index, stage in
-            let indent = failureAt == nil ? "   " : "│  "
-            let branch = index == stages.count - 1 ? "└─" : "├─"
-            return "\(indent)\(branch) \(stage.0)\(duration(stage.1, stage.2 ?? failureAt))"
+        var timeoutMessage: String {
+            "Realtime generation startup timed out while \(descriptions.action)."
         }
     }
 
-    /// Determines the current startup stage from recorded timestamps.
-    ///
-    /// - Parameter state: The recorded startup timestamps.
-    ///
-    /// - Returns: The stage name in the current log language.
-    static func pendingStage(
-        _ state: State
-    ) -> String {
-        if state.firstFrameAt != nil {
-            return XmaxLogger.localized(
-                "首帧已就绪，正在完成启动",
-                "First Frame Ready, Completing Startup"
+    /// Collects stages in first-visit order and sums time spent in stages that are revisited.
+    final class Attempt: @unchecked Sendable {
+        private let lock = NSLock()
+        private let clock: @Sendable () -> UInt64
+        private let log: @Sendable (String) -> Void
+        private let startedAt: UInt64
+        private var durations: [(stage: Stage, nanoseconds: UInt64)] = []
+        private var activeStage: Stage?
+        private var stageStartedAt: UInt64
+        private var stoppedAt: UInt64?
+        private var isConditionUpdate = false
+        private var reported = false
+
+        fileprivate init(clock: @escaping @Sendable () -> UInt64, log: @escaping @Sendable (String) -> Void) {
+            self.clock = clock
+            self.log = log
+            let now = clock()
+            startedAt = now
+            stageStartedAt = now
+        }
+
+        var elapsedNanoseconds: UInt64 {
+            Self.interval(from: startedAt, to: clock())
+        }
+
+        func recordStage(_ stage: Stage?) {
+            lock.withLock {
+                guard stoppedAt == nil, !isConditionUpdate, activeStage != stage else { return }
+                let now = clock()
+                accumulate(until: now)
+                activeStage = stage
+                stageStartedAt = now
+            }
+        }
+
+        func markConditionUpdate() {
+            lock.withLock {
+                if stoppedAt == nil { isConditionUpdate = true }
+            }
+        }
+
+        func stop() {
+            lock.withLock { _ = freeze() }
+        }
+
+        func timeout() -> XmaxError {
+            lock.withLock {
+                if isConditionUpdate {
+                    return XmaxError(
+                        code: .timeout,
+                        message: "Realtime generation timed out while updating the generation conditions."
+                    )
+                }
+
+                let stage = activeStage ?? .localStreamPreparation
+                if stoppedAt == nil { activeStage = stage }
+                _ = freeze()
+                return XmaxError(code: .timeout, message: stage.timeoutMessage)
+            }
+        }
+
+        func report(error: (any Error)? = nil) {
+            let message = lock.withLock { () -> String? in
+                guard !reported, !isConditionUpdate else { return nil }
+                reported = true
+                let finishedAt = freeze()
+                if let error, XmaxError.isCancellation(error) { return nil }
+                return format(finishedAt: finishedAt, error: error)
+            }
+            if let message { log(message) }
+        }
+
+        /// Finalizes the active stage once. Requires the timeline lock.
+        private func freeze() -> UInt64 {
+            if let stoppedAt { return stoppedAt }
+            let now = clock()
+            accumulate(until: now)
+            stoppedAt = now
+            return now
+        }
+
+        private func accumulate(until now: UInt64) {
+            guard let activeStage else { return }
+            let elapsed = Self.interval(from: stageStartedAt, to: now)
+            if let index = durations.firstIndex(where: { $0.stage == activeStage }) {
+                durations[index].nanoseconds += elapsed
+            } else {
+                durations.append((activeStage, elapsed))
+            }
+        }
+
+        private func format(finishedAt: UInt64, error: (any Error)?) -> String {
+            let title = error == nil
+                ? XmaxLogger.localized("实时生成启动耗时", "Realtime Generation Startup Timing")
+                : XmaxLogger.localized("实时生成启动未完成耗时", "Incomplete Realtime Generation Startup Timing")
+            let separator = XmaxLogger.localized("：", ": ")
+            let total = error == nil ? XmaxLogger.localized("总耗时", "Total") : XmaxLogger.localized("已耗时", "Elapsed")
+            var details = [total + separator + Self.milliseconds(Self.interval(from: startedAt, to: finishedAt))]
+
+            if error != nil, let activeStage {
+                details.append(XmaxLogger.localized("停留阶段", "Pending Stage") + separator + activeStage.label)
+            }
+            for duration in durations {
+                details.append(duration.stage.label + separator + Self.milliseconds(duration.nanoseconds))
+            }
+            if let error {
+                let reason: String
+                if let xmaxError = error as? XmaxError, xmaxError.code == .timeout {
+                    reason = xmaxError.message
+                } else {
+                    reason = ErrorMessageFormatter.format(error)
+                }
+                details.append(XmaxLogger.localized("失败原因", "Failure Reason") + separator + reason)
+            }
+
+            return ([title] + details.enumerated().map { index, line in
+                (index == details.count - 1 ? "└─ " : "├─ ") + line
+            }).joined(separator: "\n")
+        }
+
+        private static func interval(from start: UInt64, to end: UInt64) -> UInt64 {
+            end >= start ? end - start : 0
+        }
+
+        private static func milliseconds(_ nanoseconds: UInt64) -> String {
+            String(
+                format: "%.1f ms",
+                locale: Locale(identifier: "en_US_POSIX"),
+                Double(nanoseconds) / 1_000_000
             )
         }
-
-        if state.signalStartedAt != nil {
-            return XmaxLogger.localized(
-                "等待首帧到达",
-                "Waiting for First Frame"
-            )
-        }
-
-        if state.publicationFinishedAt != nil {
-            return XmaxLogger.localized(
-                "准备生成",
-                "Preparing Generation"
-            )
-        }
-
-        if state.publicationStartedAt != nil {
-            return XmaxLogger.localized(
-                "发布本地流",
-                "Publishing Local Stream"
-            )
-        }
-
-        if state.roomJoinFinishedAt != nil {
-            return XmaxLogger.localized(
-                "准备发布本地流",
-                "Preparing Local Stream Publication"
-            )
-        }
-
-        if state.roomJoinStartedAt != nil {
-            return XmaxLogger.localized(
-                "RTC 进房",
-                "Joining RTC Room"
-            )
-        }
-
-        if state.sessionFinishedAt != nil {
-            return XmaxLogger.localized(
-                "RTC 连接准备",
-                "RTC Connection Setup"
-            )
-        }
-
-        if state.sessionStartedAt != nil {
-            return XmaxLogger.localized(
-                "创建会话",
-                "Creating Session"
-            )
-        }
-
-        return XmaxLogger.localized(
-            "调用与本地准备",
-            "Invocation and Local Preparation"
-        )
-    }
-
-    /// Formats the interval between two nanosecond timestamps in milliseconds.
-    ///
-    /// - Parameters:
-    ///   - start: The stage's start timestamp.
-    ///   - end: The stage's end timestamp.
-    ///
-    /// - Returns: Milliseconds with one decimal place, or `—` if timestamps are missing or
-    ///   reversed.
-    static func duration(
-        _ start: UInt64?,
-        _ end: UInt64?
-    ) -> String {
-        guard let start, let end, end >= start else {
-            return "—"
-        }
-        return String(
-            format: "%.1f ms",
-            Double(end - start) / 1000000
-        )
     }
 }

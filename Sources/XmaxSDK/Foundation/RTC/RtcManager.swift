@@ -225,16 +225,24 @@ final class RtcManager: RtcManaging, @unchecked Sendable {
         }
     }
 
-    /// Pushes an external video frame.
+    var supportsGenerationFrameMetadata: Bool {
+        stateLock.withLock { engineLease?.engine.supportsGenerationFrameMetadata ?? false }
+    }
+
+    /// Pushes an external video frame with its generation identity.
     ///
-    /// - Parameter frame: The SDK video frame.
+    /// - Parameters:
+    ///   - frame: The SDK video frame.
+    ///   - generationMetadata: The identity of this submitted frame.
     ///
+    /// - Returns: Whether the engine accepted the submission.
     /// - Throws: An error if the frame format or data is invalid.
     func pushExternalVideoFrame(
-        _ frame: VideoFrame
-    ) throws {
+        _ frame: VideoFrame,
+        generationMetadata: GenerationFrameMetadata
+    ) throws -> Bool {
         try withEngine {
-            try $0.pushExternalVideoFrame(frame)
+            try $0.pushExternalVideoFrame(frame, generationMetadata: generationMetadata)
         }
     }
 
@@ -761,18 +769,20 @@ private extension RtcManager {
                     )
                 }
 
-                pending.timeoutTask = Task { [weak self, joinTimeout] in
-                    try? await Task.sleep(nanoseconds: joinTimeout)
-                    guard !Task.isCancelled else {
-                        return
-                    }
-                    self?.failPendingJoin(
-                        id: id,
-                        error: XmaxError(
-                            code: .timeout,
-                            message: "RTC join room timed out"
+                if RealtimeStartup.current == nil {
+                    pending.timeoutTask = Task { [weak self, joinTimeout] in
+                        try? await Task.sleep(nanoseconds: joinTimeout)
+                        guard !Task.isCancelled else {
+                            return
+                        }
+                        self?.failPendingJoin(
+                            id: id,
+                            error: XmaxError(
+                                code: .timeout,
+                                message: "RTC join room timed out"
+                            )
                         )
-                    )
+                    }
                 }
 
                 try room.join(configuration: configuration)

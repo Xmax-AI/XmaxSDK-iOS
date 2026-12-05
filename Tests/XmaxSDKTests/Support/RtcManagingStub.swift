@@ -219,9 +219,18 @@ final class RtcManagingStub: RtcManaging, @unchecked Sendable {
         lock.withLock { storedCalls.append(.configureLocalVideoMirror(position)) }
     }
 
-    func pushExternalVideoFrame(_ frame: VideoFrame) throws {
+    var supportsGenerationFrameMetadata = false
+    var acceptsExternalVideoFrame = true
+    private var storedGenerationMetadata: [GenerationFrameMetadata] = []
+    var submittedGenerationMetadata: [GenerationFrameMetadata] {
+        lock.withLock { storedGenerationMetadata }
+    }
+
+    func pushExternalVideoFrame(_ frame: VideoFrame, generationMetadata: GenerationFrameMetadata) throws -> Bool {
         lock.withLock {
             storedCalls.append(.pushExternalVideoFrame)
+            storedGenerationMetadata.append(generationMetadata)
+            return acceptsExternalVideoFrame
         }
     }
 
@@ -465,7 +474,8 @@ extension RtcManagingStub {
     func emitRemoteVideoFrame(
         width: Int = 16,
         height: Int = 16,
-        presentationTimeStamp: CMTime = .zero
+        presentationTimeStamp: CMTime = .zero,
+        generationMetadata: GenerationFrameMetadata? = nil
     ) throws -> CVPixelBuffer {
         let listener = lock.withLock { storedRemoteVideoFrameListener }
         guard let listener else {
@@ -493,7 +503,8 @@ extension RtcManagingStub {
         listener(
             RealtimeVideoFrame(
                 pixelBuffer: pixelBuffer,
-                presentationTimeStamp: presentationTimeStamp
+                presentationTimeStamp: presentationTimeStamp,
+                generationMetadata: generationMetadata
             )
         )
         return pixelBuffer

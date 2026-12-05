@@ -318,7 +318,7 @@ final class XmaxRealtimeVideoViewTests: XCTestCase {
                 VideoFramePlane(data: Data([100, 110, 120, 130]), stride: 4)
             ]
         )
-        let buffer = try XmaxRealtimeVideoView.makeNV12PixelBuffer(frame)
+        let buffer = try VideoFrameConverter.makePixelBuffer(frame)
         let cropped = try VideoFrameConverter.convert(
             pixelBuffer: buffer, outputWidth: 2, outputHeight: 2,
             rotation: .rotation0, timestampUs: 123

@@ -31,7 +31,8 @@ final class RtcPlatformStub: RtcPlatform, @unchecked Sendable {
     func stopAudioCapture() throws {}
     func startExternalAudioSource() throws {}
     func stopExternalAudioSource() throws {}
-    func pushExternalVideoFrame(_ frame: VideoFrame) throws {}
+    let supportsGenerationFrameMetadata = false
+    func pushExternalVideoFrame(_ frame: VideoFrame, generationMetadata: GenerationFrameMetadata) throws -> Bool { true }
     func pushExternalAudioFrame(_ frame: AudioFrame) throws {}
 
     func createRoom(roomID: String) throws -> any RtcRoom {

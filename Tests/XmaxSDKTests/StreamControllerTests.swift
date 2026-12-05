@@ -542,7 +542,7 @@ final class StreamControllerTests: XCTestCase {
     }
 
     @MainActor
-    func testExternalFramesDoNotCarryLegacySEI() async throws {
+    func testLocalFrameIdentityCountsOnlyAcceptedVideoAndSurvivesConditionUpdates() async throws {
         let rtcManager = RtcManagingStub()
         let controller = StreamController(rtcManager: rtcManager)
         try await controller.connect(
@@ -579,6 +579,16 @@ final class StreamControllerTests: XCTestCase {
         let confirmation = try await controller.beginGeneration(
             taskID: taskID, videoFormat: videoFormat, context: RealtimeContext(prompt: "first")
         )
+        let localFrames = expectation(description: "Four accepted local frames")
+        localFrames.expectedFulfillmentCount = 4
+        controller.setLocalMediaFrameListener { event in
+            XCTAssertEqual(event.taskID, taskID)
+            XCTAssertNotNil(event.frameID)
+            localFrames.fulfill()
+        }
+        rtcManager.acceptsExternalVideoFrame = false
+        try controller.pushLocalVideoFrame(frame)
+        rtcManager.acceptsExternalVideoFrame = true
         try controller.pushLocalVideoFrame(frame)
         try controller.pushLocalVideoFrame(frame)
         try await controller.updateGeneration(
@@ -589,6 +599,9 @@ final class StreamControllerTests: XCTestCase {
             taskID: taskID, targetSize: CGSize(width: 702, height: 1242), ensureActive: {}
         )
         try controller.pushLocalVideoFrame(frame)
+        await fulfillment(of: [localFrames], timeout: 1)
+        XCTAssertEqual(rtcManager.submittedGenerationMetadata.map(\.taskID), Array(repeating: taskID, count: 5))
+        XCTAssertEqual(rtcManager.submittedGenerationMetadata.map(\.frameID), [0, 0, 1, 2, 3])
         try await controller.stopGeneration(taskID: taskID)
         do {
             try await confirmation.value
@@ -609,9 +622,11 @@ final class StreamControllerTests: XCTestCase {
         try controller.pushLocalVideoFrame(frame)
         let nextTaskID = UUID().uuidString
         let nextConfirmation = try controller.beginGenerationConfirmation(taskID: nextTaskID)
+        controller.setLocalMediaFrameListener(nil)
         try controller.pushLocalVideoFrame(frame)
         let frames = rtcManager.calls.filter { $0 == .pushExternalVideoFrame }
-        XCTAssertEqual(frames.count, 5)
+        XCTAssertEqual(frames.count, 6)
+        XCTAssertEqual(rtcManager.submittedGenerationMetadata.last, .init(taskID: nextTaskID, frameID: 0))
         _ = await controller.stopStreamGeneration(taskID: nextTaskID)
         do {
             try await nextConfirmation.value

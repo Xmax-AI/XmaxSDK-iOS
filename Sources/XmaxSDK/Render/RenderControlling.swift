@@ -34,6 +34,9 @@ protocol RenderControlling: AnyObject, Sendable {
         _ stream: RemoteStream?
     ) throws
 
+    /// Prepares the result binding to recognize the current task's first frame.
+    func prepareRemoteGeneration(taskID: String) throws
+
     /// Sets serialized remote audio and processed video output.
     ///
     /// - Parameter listener: The output handler, or `nil` to stop output.

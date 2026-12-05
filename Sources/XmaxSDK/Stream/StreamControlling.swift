@@ -19,6 +19,9 @@ protocol StreamControlling: Sendable {
     /// Registers a listener for decoded RTC room messages.
     func setRoomMessageListener(_ listener: RealtimeRoomMessageListener?) async
 
+    /// Registers a listener for frames accepted by the local video uplink.
+    func setLocalMediaFrameListener(_ listener: RealtimeMediaFrameListener?)
+
     /// The current media baseline and directional quality levels.
     var qualityConfiguration: QualityConfiguration? {
         get

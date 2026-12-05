@@ -45,7 +45,7 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
     /// The service that resolves media dimensions and model input constraints.
     private let mediaService: any MediaServicing
 
-    /// The recorder for generation startup stage durations.
+    /// Creates a timing record for each generation request.
     private let timing: RealtimeTiming
 
     // MARK: - Initialization
@@ -270,6 +270,10 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
 
     func setRoomMessageListener(_ listener: RealtimeRoomMessageListener?) async {
         await streamController.setRoomMessageListener(listener)
+    }
+
+    func setLocalMediaFrameListener(_ listener: RealtimeMediaFrameListener?) async {
+        streamController.setLocalMediaFrameListener(listener)
     }
 
     /// Sets serialized remote PCM and processed video output without changing playback.
@@ -779,27 +783,12 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
         context: RealtimeContext?,
         faceRestoration: Bool = false
     ) async throws {
-        try await lifecycleManager.run(kind: .generation) { [self] token in
-            let current = await lifecycleManager.currentState
-            try token.ensureCurrent()
-
-            let measuresStartup = current.connectionState == .connected
-            if measuresStartup {
-                timing.begin()
-            }
-
-            do {
-                try await performStartGeneration(
-                    context: context,
-                    faceRestoration: faceRestoration,
-                    token: token
-                )
-            } catch {
-                if measuresStartup {
-                    timing.finishFailure(error)
-                }
-                throw error
-            }
+        try await lifecycleManager.run(kind: .generation, startup: RealtimeStartup(timing: timing)) { [self] token in
+            try await performStartGeneration(
+                context: context,
+                faceRestoration: faceRestoration,
+                token: token
+            )
         }
     }
 
@@ -821,59 +810,45 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
         context: RealtimeContext?,
         faceRestoration: Bool = false
     ) async throws -> RealtimeMediaStream {
-        try await lifecycleManager.run(kind: .generation) { [self] token in
-            let initialState = await lifecycleManager.currentState
+        try await lifecycleManager.run(kind: .generation, startup: RealtimeStartup(timing: timing)) { [self] token in
             let hasConnection = await connectionManager.currentSessionID != ""
             try token.ensureCurrent()
 
-            let measuresStartup = initialState.connectionState != .connecting
-                && initialState.connectionState != .disconnecting
-            if measuresStartup {
-                timing.begin()
+            guard await mediaController.owns(localStream) else {
+                throw XmaxError(
+                    code: .invalidConfiguration,
+                    message: "The local stream must be created and started by this realtime manager"
+                )
             }
+            try token.ensureCurrent()
 
-            do {
-                guard await mediaController.owns(localStream) else {
+            try await generationManager.validateContext(context)
+            try token.ensureCurrent()
+
+            let remoteStream: RealtimeMediaStream
+            if hasConnection {
+                guard let activeRemoteStream = await connectionManager.currentRemoteStream else {
                     throw XmaxError(
-                        code: .invalidConfiguration,
-                        message: "The local stream must be created and started by this realtime manager"
-                    )
-                }
-                try token.ensureCurrent()
-
-                try await generationManager.validateContext(context)
-                try token.ensureCurrent()
-
-                let remoteStream: RealtimeMediaStream
-                if hasConnection {
-                    guard let activeRemoteStream = await connectionManager.currentRemoteStream else {
-                        throw XmaxError(
-                            code: .rtcError,
-                            message: "Realtime connection has no remote stream"
-                        )
-                    }
-
-                    remoteStream = activeRemoteStream
-                } else {
-                    await mediaController.setLocalAudioPreviewMuted(true)
-                    remoteStream = try await performConnect(
-                        localStream: localStream,
-                        token: token
+                        code: .rtcError,
+                        message: "Realtime connection has no remote stream"
                     )
                 }
 
-                try await performStartGeneration(
-                    context: context,
-                    faceRestoration: faceRestoration,
+                remoteStream = activeRemoteStream
+            } else {
+                await mediaController.setLocalAudioPreviewMuted(true)
+                remoteStream = try await performConnect(
+                    localStream: localStream,
                     token: token
                 )
-                return remoteStream
-            } catch {
-                if measuresStartup {
-                    timing.finishFailure(error)
-                }
-                throw error
             }
+
+            try await performStartGeneration(
+                context: context,
+                faceRestoration: faceRestoration,
+                token: token
+            )
+            return remoteStream
         }
     }
 
@@ -893,6 +868,7 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
         token: XmaxRealtimeLifecycleManager.Token
     ) async throws {
         try token.ensureCurrent()
+        RealtimeStartup.current?.recordStage(.localStreamPreparation)
         let sessionID = await connectionManager.currentSessionID
         let current = await lifecycleManager.currentState
 
@@ -982,7 +958,6 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
                 ),
                 token: token
             )
-            timing.finish(taskID: taskID)
         } catch {
             await mediaController.setLocalAudioPreviewMuted(false)
             throw error

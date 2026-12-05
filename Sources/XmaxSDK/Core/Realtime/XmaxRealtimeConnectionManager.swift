@@ -49,9 +49,6 @@ actor XmaxRealtimeConnectionManager {
     /// Model sizing and capability rules for transport and remote output.
     private nonisolated let mediaService: any MediaServicing
 
-    /// The recorder for connection startup timings.
-    private let timing: RealtimeTiming
-
     // MARK: - State
 
     /// The remote video track for the current connection.
@@ -79,8 +76,7 @@ actor XmaxRealtimeConnectionManager {
         renderController: any RenderControlling,
         streamController: any StreamControlling,
         sessionService: any RealtimeSessionServicing,
-        mediaService: any MediaServicing = MediaService(),
-        timing: RealtimeTiming = RealtimeTiming()
+        mediaService: any MediaServicing = MediaService()
     ) {
         self.errorManager = errorManager
         self.interactionController = interactionController
@@ -88,7 +84,6 @@ actor XmaxRealtimeConnectionManager {
         self.streamController = streamController
         self.sessionService = sessionService
         self.mediaService = mediaService
-        self.timing = timing
     }
 
     /// The active session identifier, or an empty string if no session is active.
@@ -179,9 +174,8 @@ actor XmaxRealtimeConnectionManager {
             connectionStartedAt = ProcessInfo.processInfo.systemUptime
             heartbeatStarted = false
             heartbeatFailureHandler = onHeartbeatFailure
-            timing.beginSessionCreation()
+            RealtimeStartup.current?.recordStage(.sessionCreation)
             session = try await sessionService.createSession(model: model)
-            timing.finishSessionCreation()
             try Self.ensureCurrent(isCurrent)
             guard let session, let connection = session.connection else {
                 throw XmaxError(
