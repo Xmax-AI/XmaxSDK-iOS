@@ -262,7 +262,8 @@ final class StorageManager: StorageManaging, Sendable {
                 bucket: configuration.bucket,
                 preservePath: false
             )
-            guard let endpoint = QCloudEndPoint(literalURL: url) else {
+            // COS requests still resolve bucket URLs through the endpoint subclass.
+            guard let endpoint = QCloudCOSXMLEndPoint(literalURL: url) else {
                 throw uploadError(message: "Storage endpoint is invalid")
             }
             endpoint.regionName = configuration.region
