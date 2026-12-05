@@ -59,13 +59,14 @@ final class CameraController: CameraControlling, @unchecked Sendable {
     private var isPreviewAttached = false
 
     private var microphone: RealtimeMicrophone = .disabled
-    private var microphoneRoute: (deviceID: String, previousID: String?)?
+    private var clearsPreferredMicrophone = false
+    private var microphoneRoute: MicrophoneRoute?
     private var rotation: RealtimeCameraRotation = .rotation0
     private var mirror: Bool?
     private var storedWarmupMs: Int64 = 0
 
-    /// Whether RTC microphone capture is active.
-    private var isMicrophoneCapturing = false
+    /// Identifies RTC microphone capture across asynchronous route checks.
+    private var microphoneCaptureID: UUID?
 
     /// The queue serializing camera selection, format, and orientation updates.
     @MainActor private var captureUpdateTask: Task<Void, any Error>?
@@ -181,8 +182,8 @@ final class CameraController: CameraControlling, @unchecked Sendable {
         if configuration.microphone != .disabled {
             try await permissionManager.ensureMicrophonePermission()
         }
-        if case .device(let id) = configuration.microphone, !microphoneRouting.availableIDs().contains(id) {
-            throw XmaxError(code: .invalidConfiguration, message: "The selected microphone is unavailable")
+        if case .device(let id) = configuration.microphone {
+            try validateMicrophoneDevice(id)
         }
         let camera = try captureManager.resolveCamera(configuration.camera, frameRate: resolvedFormat.fps)
         let track = RealtimeVideoTrack(
@@ -224,18 +225,20 @@ final class CameraController: CameraControlling, @unchecked Sendable {
     }
 
     /// Starts configured microphone capture without local audio playback.
-    ///
     /// - Throws: An error if RTC audio configuration or microphone capture fails.
     func startMicrophoneCapture() throws {
         try stateLock.withLock {
-            guard activeTrack != nil, microphone != .disabled, !isMicrophoneCapturing else {
+            guard activeTrack != nil, microphone != .disabled, microphoneCaptureID == nil else {
                 return
             }
-            // Retain stop eligibility on startup failure so cleanup can release a partially started device.
+
             if case .device(let id) = microphone {
-                microphoneRoute = (id, microphoneRouting.preferredID())
+                microphoneRoute = MicrophoneRoute(deviceID: id, appPreferredID: microphoneRouting.preferredID())
+            } else if clearsPreferredMicrophone {
+                microphoneRoute = MicrophoneRoute(deviceID: nil, appPreferredID: microphoneRouting.preferredID())
             }
-            isMicrophoneCapturing = true
+            // Keep capture eligible for cleanup if startup fails after enabling audio.
+            microphoneCaptureID = UUID()
             try rtcManager.startAudioCapture()
             if let microphoneRoute {
                 try microphoneRouting.setPreferredID(microphoneRoute.deviceID)
@@ -244,35 +247,102 @@ final class CameraController: CameraControlling, @unchecked Sendable {
     }
 
     func waitForMicrophoneInput() async throws {
-        guard let deviceID = stateLock.withLock({ microphoneRoute?.deviceID }) else { return }
-        if microphoneRouting.preferredID() != deviceID {
-            try microphoneRouting.setPreferredID(deviceID)
+        let current = try stateLock.withLock { () -> (UUID, MicrophoneRoute)? in
+            guard let microphoneCaptureID, let microphoneRoute else { return nil }
+            if microphoneRouting.preferredID() != microphoneRoute.deviceID {
+                try microphoneRouting.setPreferredID(microphoneRoute.deviceID)
+            }
+            return (microphoneCaptureID, microphoneRoute)
         }
-        for _ in 0..<50 {
-            try Task.checkCancellation()
-            if microphoneRouting.activeID() == deviceID { return }
-            try await Task.sleep(nanoseconds: 20_000_000)
+        if let (captureID, route) = current {
+            try await confirmMicrophoneInput(route.deviceID, captureID: captureID)
         }
-        throw XmaxError(code: .mediaError, message: "The selected microphone did not become active")
+    }
+
+    /// Saves an input for later or changes the input of the running RTC capture.
+    func switchMicrophone(deviceId: String?) async throws {
+        let selection = deviceId.map { RealtimeMicrophone.device(id: $0) } ?? .systemDefault
+        var previous: MicrophoneSwitch?
+        do {
+            let captureID = try stateLock.withLock { () -> UUID? in
+                try Task.checkCancellation()
+                guard activeTrack != nil else {
+                    throw XmaxError(code: .invalidConfiguration, message: "Camera preview is not started")
+                }
+                guard microphone != .disabled else {
+                    throw XmaxError(
+                        code: .invalidConfiguration,
+                        message: "Microphone capture is disabled for this camera stream"
+                    )
+                }
+                guard microphone != selection else { return nil }
+                if let deviceId {
+                    try validateMicrophoneDevice(deviceId)
+                }
+
+                guard let microphoneCaptureID else {
+                    microphone = selection
+                    clearsPreferredMicrophone = deviceId == nil
+                    return nil
+                }
+
+                let preferredID = microphoneRouting.preferredID()
+                previous = MicrophoneSwitch(
+                    captureID: microphoneCaptureID,
+                    preferredID: preferredID,
+                    route: microphoneRoute
+                )
+                let appPreferredID: String?
+                if let microphoneRoute, microphoneRoute.deviceID == preferredID {
+                    appPreferredID = microphoneRoute.appPreferredID
+                } else {
+                    appPreferredID = preferredID
+                }
+                microphoneRoute = MicrophoneRoute(deviceID: deviceId, appPreferredID: appPreferredID)
+                try microphoneRouting.setPreferredID(deviceId)
+                return microphoneCaptureID
+            }
+
+            guard let captureID else { return }
+            try await confirmMicrophoneInput(deviceId, captureID: captureID)
+            try stateLock.withLock {
+                try Task.checkCancellation()
+                guard microphoneCaptureID == captureID else { throw CancellationError() }
+                microphone = selection
+                clearsPreferredMicrophone = deviceId == nil
+            }
+        } catch {
+            if let previous {
+                // Restore the input even if the caller cancelled the switch.
+                let restoration = Task { try await restoreMicrophoneInput(previous) }
+                do {
+                    try await restoration.value
+                } catch {
+                    if stateLock.withLock({ microphoneCaptureID == previous.captureID }) {
+                        errorListener(XmaxError.from(error))
+                    }
+                }
+            }
+            throw error
+        }
     }
 
     /// Stops microphone capture while retaining its configuration.
-    ///
     /// - Throws: An error if RTC microphone capture cannot stop.
     func stopMicrophoneCapture() throws {
         try stateLock.withLock {
             let restoreRoute = Result {
                 if let route = microphoneRoute, microphoneRouting.preferredID() == route.deviceID {
-                    let previous = route.previousID.flatMap { id in
+                    let previous = route.appPreferredID.flatMap { id in
                         microphoneRouting.availableIDs().contains(id) ? id : nil
                     }
                     try microphoneRouting.setPreferredID(previous)
                 }
                 microphoneRoute = nil
             }
-            if isMicrophoneCapturing {
+            if microphoneCaptureID != nil {
                 try rtcManager.stopAudioCapture()
-                isMicrophoneCapturing = false
+                microphoneCaptureID = nil
             }
             try restoreRoute.get()
         }
@@ -298,11 +368,12 @@ final class CameraController: CameraControlling, @unchecked Sendable {
             preview = nil
             previewReadyHandler = nil
             microphone = .disabled
+            clearsPreferredMicrophone = false
             microphoneRoute = nil
             rotation = .rotation0
             mirror = nil
             storedWarmupMs = 0
-            isMicrophoneCapturing = false
+            microphoneCaptureID = nil
             hasCapturedFrame = false
             isPreviewAttached = false
             return resources
@@ -380,6 +451,52 @@ final class CameraController: CameraControlling, @unchecked Sendable {
 }
 
 private extension CameraController {
+
+    /// The input preference applied by the SDK and the app preference it replaced.
+    struct MicrophoneRoute {
+        let deviceID: String?
+        let appPreferredID: String?
+    }
+
+    /// The route to restore if a live microphone switch fails.
+    struct MicrophoneSwitch {
+        let captureID: UUID
+        let preferredID: String?
+        let route: MicrophoneRoute?
+    }
+
+    func validateMicrophoneDevice(_ id: String) throws {
+        guard microphoneRouting.availableIDs().contains(id) else {
+            throw XmaxError(code: .invalidConfiguration, message: "The selected microphone is unavailable")
+        }
+    }
+
+    func confirmMicrophoneInput(_ deviceID: String?, captureID: UUID) async throws {
+        for _ in 0..<50 {
+            try Task.checkCancellation()
+            let isActive = try stateLock.withLock {
+                guard microphoneCaptureID == captureID else { throw CancellationError() }
+                guard let activeID = microphoneRouting.activeID() else { return false }
+                if let deviceID { return activeID == deviceID }
+                return microphoneRouting.preferredID() == nil
+            }
+            if isActive { return }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        throw XmaxError(code: .mediaError, message: "The selected microphone did not become active")
+    }
+
+    func restoreMicrophoneInput(_ previous: MicrophoneSwitch) async throws {
+        let restored = try stateLock.withLock {
+            guard microphoneCaptureID == previous.captureID else { return false }
+            try microphoneRouting.setPreferredID(previous.preferredID)
+            microphoneRoute = previous.route
+            return true
+        }
+        if restored {
+            try await confirmMicrophoneInput(previous.preferredID, captureID: previous.captureID)
+        }
+    }
 
     func requireTrack() throws -> RealtimeVideoTrack {
         guard let track = currentTrack else {

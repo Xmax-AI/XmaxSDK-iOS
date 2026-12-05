@@ -44,6 +44,81 @@ final class CameraControllerTests: XCTestCase {
         await controller.stopLocalCameraStream()
     }
 
+    func testMicrophoneSwitchDefersUntilCaptureAndRestoresTheAppPreference() async throws {
+        let route = TestMicrophoneRoute(preferredID: "headset")
+        let rtc = RtcManagingStub()
+        let controller = CameraController(
+            rtcManager: rtc, permissionManager: PermissionManagingStub(),
+            mediaService: MediaService(), captureManager: CameraCaptureManagingStub(),
+            microphoneRouting: route.routing
+        )
+        _ = try await controller.createLocalCameraStream(
+            videoFormat: RealtimeModel.x2_1.defaultCameraVideoFormat,
+            configuration: .init(microphone: .systemDefault)
+        )
+
+        do {
+            try await controller.switchMicrophone(deviceId: "missing")
+            XCTFail("Expected an unavailable microphone to be rejected")
+        } catch {
+            XCTAssertEqual((error as? XmaxError)?.code, .invalidConfiguration)
+        }
+        try await controller.switchMicrophone(deviceId: "usb")
+        XCTAssertTrue(route.requestedIDs.isEmpty)
+        XCTAssertEqual(route.currentID, "headset")
+        XCTAssertFalse(rtc.calls.contains(.startAudioCapture))
+
+        try controller.startMicrophoneCapture()
+        try await controller.waitForMicrophoneInput()
+        XCTAssertEqual(route.currentID, "usb")
+
+        try await controller.switchMicrophone(deviceId: nil)
+        try await controller.switchMicrophone(deviceId: nil)
+        XCTAssertEqual(route.currentID, "built-in")
+        XCTAssertEqual(route.requestedIDs, ["usb", nil])
+        XCTAssertEqual(rtc.calls.filter { $0 == .startAudioCapture }.count, 1)
+        XCTAssertFalse(rtc.calls.contains(.stopAudioCapture))
+
+        try controller.stopMicrophoneCapture()
+        XCTAssertEqual(route.currentID, "headset")
+        try controller.startMicrophoneCapture()
+        try await controller.waitForMicrophoneInput()
+        XCTAssertEqual(route.currentID, "built-in")
+        await controller.stopLocalCameraStream()
+        XCTAssertEqual(route.currentID, "headset")
+    }
+
+    func testLiveMicrophoneSwitchRestoresPreviousInputIfRoutingTimesOut() async throws {
+        let route = TestMicrophoneRoute(blockedDeviceID: "headset")
+        let rtc = RtcManagingStub()
+        let controller = CameraController(
+            rtcManager: rtc, permissionManager: PermissionManagingStub(),
+            mediaService: MediaService(), captureManager: CameraCaptureManagingStub(),
+            microphoneRouting: route.routing
+        )
+        _ = try await controller.createLocalCameraStream(
+            videoFormat: RealtimeModel.x2_1.defaultCameraVideoFormat,
+            configuration: .init(microphone: .device(id: "usb"))
+        )
+        try controller.startMicrophoneCapture()
+        try await controller.waitForMicrophoneInput()
+
+        do {
+            try await controller.switchMicrophone(deviceId: "headset")
+            XCTFail("Expected the microphone route confirmation to fail")
+        } catch {
+            XCTAssertEqual((error as? XmaxError)?.code, .mediaError)
+        }
+        XCTAssertEqual(route.currentID, "usb")
+        XCTAssertEqual(route.preferredID, "usb")
+        try await controller.switchMicrophone(deviceId: "usb")
+        XCTAssertEqual(route.requestedIDs, ["usb", "headset", "usb"])
+        XCTAssertFalse(rtc.calls.contains(.stopAudioCapture))
+
+        await controller.stopLocalCameraStream()
+        XCTAssertEqual(route.currentID, "built-in")
+    }
+
     func testUpdatingFormatWaitsForFirstFrameAndRetainsTheTrack() async throws {
         let waiting = expectation(description: "Replacement camera starts")
         let (firstFrame, captured) = AsyncStream<Void>.makeStream()
@@ -547,18 +622,37 @@ final class CameraControllerTests: XCTestCase {
     }
 }
 
-private final class TestMicrophoneRoute: @unchecked Sendable {
+final class TestMicrophoneRoute: @unchecked Sendable {
     private let lock = NSLock()
-    private var selectedID: String? = "built-in"
+    private let blockedDeviceID: String?
+    private var selectedID: String?
+    private var activeID: String
+    private var history: [String?] = []
 
-    var currentID: String? { lock.withLock { selectedID } }
+    init(preferredID: String? = "built-in", blockedDeviceID: String? = nil) {
+        self.blockedDeviceID = blockedDeviceID
+        selectedID = preferredID
+        activeID = preferredID ?? "built-in"
+    }
+
+    var preferredID: String? { lock.withLock { selectedID } }
+    var currentID: String { lock.withLock { activeID } }
+    var requestedIDs: [String?] { lock.withLock { history } }
 
     var routing: MicrophoneInputRouting {
         MicrophoneInputRouting(
-            availableIDs: { ["built-in", "usb"] },
-            preferredID: { self.currentID },
+            availableIDs: { ["built-in", "usb", "headset"] },
+            preferredID: { self.preferredID },
             activeID: { self.currentID },
-            setPreferredID: { id in self.lock.withLock { self.selectedID = id } }
+            setPreferredID: { id in
+                self.lock.withLock {
+                    self.history.append(id)
+                    self.selectedID = id
+                    if id == nil || id != self.blockedDeviceID {
+                        self.activeID = id ?? "built-in"
+                    }
+                }
+            }
         )
     }
 }

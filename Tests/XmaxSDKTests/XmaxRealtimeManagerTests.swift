@@ -1654,7 +1654,8 @@ final class XmaxRealtimeManagerTests: XCTestCase {
 
     func testStopGenerationKeepsEachInputAndRestartsInTheSameRoom() async throws {
         for source in RealtimeMediaSource.allCases {
-            let components = makeComponents()
+            let route = TestMicrophoneRoute()
+            let components = makeComponents(microphoneRouting: route.routing)
             let manager: any XmaxRealtimeManaging = components.manager
             let rtc = components.rtcManager
             let local: RealtimeMediaStream
@@ -1700,6 +1701,8 @@ final class XmaxRealtimeManagerTests: XCTestCase {
             if source == .camera {
                 XCTAssertTrue(rtc.calls.contains(.unpublishLocalAudio))
                 XCTAssertTrue(rtc.calls.contains(.stopAudioCapture))
+                try await manager.switchMicrophone(deviceId: "usb")
+                XCTAssertTrue(route.requestedIDs.isEmpty)
 
                 do {
                     try await manager.startGeneration(context: RealtimeContext(prompt: "second"))
@@ -1757,6 +1760,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
             XCTAssertEqual(startEvent["uid"] as? String, restartedState.taskID)
             XCTAssertEqual(rtc.calls.filter { $0 == .publishLocalVideo }.count, 2)
             if source == .camera {
+                XCTAssertEqual(route.currentID, "usb")
                 let microphoneCalls = rtc.calls.filter {
                     $0 == .startAudioCapture || $0 == .stopAudioCapture || $0 == .publishLocalAudio
                 }
@@ -2088,6 +2092,66 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         XCTAssertEqual(components.rtcManager.calls.last, .destroy)
     }
 
+    func testMicrophoneSwitchRequiresReadyPreviewOrIdleConnection() async throws {
+        let route = TestMicrophoneRoute()
+        let components = makeComponents(microphoneRouting: route.routing)
+        let manager: any XmaxRealtimeManaging = components.manager
+        let ready = expectation(description: "Camera is ready")
+        await manager.setStateListener { state in
+            if state.connectionState == .ready { ready.fulfill() }
+        }
+        let stream = try await manager.createLocalCameraStream(microphone: .systemDefault)
+        do {
+            try await manager.switchMicrophone(deviceId: "usb")
+            XCTFail("Expected switching while preparing to fail")
+        } catch {
+            XCTAssertEqual((error as? XmaxError)?.code, .operationNotAllowed)
+        }
+
+        let track = try XCTUnwrap(stream.videoTrack)
+        let binding = try XCTUnwrap(VideoRenderRegistry.binding(for: track))
+        let view = XmaxRealtimeVideoView()
+        try binding.attach(to: view, contentMode: .fit)
+        try components.captureManager.emitFrame(CameraControllerTests.testFrame())
+        await fulfillment(of: [ready], timeout: 2)
+        await manager.setStateListener(nil)
+
+        try await manager.switchMicrophone(deviceId: "usb")
+        XCTAssertTrue(route.requestedIDs.isEmpty)
+        _ = try await manager.connect(localStream: stream)
+        XCTAssertEqual(route.currentID, "usb")
+        let connected = await manager.currentState
+        let rtc = components.rtcManager
+        let connectedCalls = rtc.calls
+
+        try await manager.switchMicrophone(deviceId: "headset")
+        let afterSwitch = await manager.currentState
+        XCTAssertEqual(afterSwitch, connected)
+        XCTAssertEqual(route.currentID, "headset")
+        XCTAssertEqual(rtc.calls, connectedCalls)
+
+        let startup = Task { try await manager.startGeneration(context: RealtimeContext(prompt: "prompt")) }
+        await waitForEvent("start", rtcManager: rtc)
+        rtc.emitRemoteVideoAvailable(stream: RemoteStream(roomID: "room-id", userID: "bot-user"))
+        await waitForRemoteFrameListener(rtcManager: rtc)
+        try rtc.emitRemoteVideoFrame()
+        try await startup.value
+        let generating = await manager.currentState
+
+        do {
+            try await manager.switchMicrophone(deviceId: nil)
+            XCTFail("Expected switching during generation to fail")
+        } catch {
+            XCTAssertEqual((error as? XmaxError)?.code, .operationNotAllowed)
+        }
+        let afterRejection = await manager.currentState
+        XCTAssertEqual(afterRejection, generating)
+        XCTAssertEqual(route.requestedIDs, ["usb", "headset"])
+        XCTAssertFalse(decodedEvents(rtc).contains { $0["event"] as? String == "stop" })
+        await manager.close()
+        XCTAssertEqual(route.currentID, "built-in")
+    }
+
     func testCameraWithoutMicrophoneDoesNotCaptureOrPublishAudio() async throws {
         let permissions = PermissionManagingStub()
         let components = makeComponents(permissionManager: permissions)
@@ -2097,6 +2161,12 @@ final class XmaxRealtimeManagerTests: XCTestCase {
             camera: .position(.front)
         )
         _ = try await manager.connect(localStream: stream)
+        do {
+            try await manager.switchMicrophone(deviceId: nil)
+            XCTFail("Expected switching on a stream with no microphone to fail")
+        } catch {
+            XCTAssertEqual((error as? XmaxError)?.code, .invalidConfiguration)
+        }
         await manager.close()
 
         XCTAssertEqual(permissions.microphoneRequestCount, 0)
@@ -2775,6 +2845,7 @@ private extension XmaxRealtimeManagerTests {
         captureManager: CameraCaptureManagingStub = CameraCaptureManagingStub(),
         permissionManager: PermissionManagingStub = PermissionManagingStub(),
         cameraMediaService: (any MediaServicing)? = nil,
+        microphoneRouting: MicrophoneInputRouting = .live,
         model: RealtimeModel = .x2_1,
         imageVideoFormat: RealtimeVideoFormat? = nil,
         sessionCreateError: (any Error)? = nil,
@@ -2820,6 +2891,7 @@ private extension XmaxRealtimeManagerTests {
             permissionManager: permissionManager,
             mediaService: cameraMediaService ?? mediaService,
             captureManager: captureManager,
+            microphoneRouting: microphoneRouting,
             videoFrameListener: { try streamController.pushLocalVideoFrame($0) },
             errorListener: { errorManager.forward($0, target: .all) }
         )

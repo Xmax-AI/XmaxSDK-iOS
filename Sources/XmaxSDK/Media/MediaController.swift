@@ -411,14 +411,25 @@ actor MediaController: MediaControlling {
     /// - Returns: The local stream with its updated camera device.
     /// - Throws: An error if no camera is active, an operation conflicts, or switching fails.
     func switchCamera(_ selection: RealtimeCamera) async throws -> RealtimeMediaStream {
+        try requireCameraSource()
+        try ensureNoOperationInProgress()
+        return try await cameraController.switchCamera(selection)
+    }
+
+    /// Updates the active camera stream's microphone selection and verifies any live route change.
+    func switchMicrophone(deviceId: String?) async throws {
+        try requireCameraSource()
+        try ensureNoOperationInProgress()
+        try await cameraController.switchMicrophone(deviceId: deviceId)
+    }
+
+    private func requireCameraSource() throws {
         guard activeSource?.kind == .camera else {
             throw XmaxError(
                 code: .invalidConfiguration,
                 message: "The current local media source is not a camera"
             )
         }
-        try ensureNoOperationInProgress()
-        return try await cameraController.switchCamera(selection)
     }
 
     /// Updates camera orientation and dimensions for the preview window.

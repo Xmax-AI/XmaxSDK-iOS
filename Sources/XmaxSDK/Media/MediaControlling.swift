@@ -89,6 +89,9 @@ protocol MediaControlling: Actor, InteractionControlling {
     /// - Throws: An error if no camera is active, an operation conflicts, or switching fails.
     func switchCamera(_ selection: RealtimeCamera) async throws -> RealtimeMediaStream
 
+    /// Updates the active camera stream's microphone selection and verifies any live route change.
+    func switchMicrophone(deviceId: String?) async throws
+
     /// Updates camera orientation and dimensions for the preview window.
     ///
     /// - Throws: An error if the model rejects the dimensions or capture configuration fails.

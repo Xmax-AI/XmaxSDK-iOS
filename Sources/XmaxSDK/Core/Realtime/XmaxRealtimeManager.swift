@@ -521,18 +521,31 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
     /// Switches to a specific device while previewing or connected without an active generation.
     func switchCamera(deviceId: String) async throws -> RealtimeMediaStream {
         try await lifecycleManager.run(kind: .configuration) { [self] token in
-            let state = await lifecycleManager.currentState.connectionState
-            guard (state == .ready || state == .connected), !streamController.hasGenerationTask else {
-                throw XmaxError(
-                    code: .operationNotAllowed,
-                    message: "Wait for camera preview or stop generation before switching capture devices"
-                )
-            }
-
+            try await ensureDeviceCanSwitch()
             try token.ensureCurrent()
             let stream = try await mediaController.switchCamera(.device(id: deviceId))
             try token.ensureCurrent()
             return stream
+        }
+    }
+
+    /// Switches the microphone while previewing or connected without an active generation.
+    func switchMicrophone(deviceId: String?) async throws {
+        try await lifecycleManager.run(kind: .configuration) { [self] token in
+            try await ensureDeviceCanSwitch()
+            try token.ensureCurrent()
+            try await mediaController.switchMicrophone(deviceId: deviceId)
+            try token.ensureCurrent()
+        }
+    }
+
+    private nonisolated func ensureDeviceCanSwitch() async throws {
+        let state = await lifecycleManager.currentState.connectionState
+        guard (state == .ready || state == .connected), !streamController.hasGenerationTask else {
+            throw XmaxError(
+                code: .operationNotAllowed,
+                message: "Wait for camera preview or stop generation before switching capture devices"
+            )
         }
     }
 

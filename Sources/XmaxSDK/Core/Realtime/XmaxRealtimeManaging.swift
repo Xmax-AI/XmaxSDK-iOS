@@ -271,6 +271,17 @@ public protocol XmaxRealtimeManaging: Sendable {
     /// - Throws: An error if the state or target device prevents switching.
     func switchCamera(deviceId: String) async throws -> RealtimeMediaStream
 
+    /// Switches the input for a camera stream created with microphone capture enabled.
+    ///
+    /// Call when the camera preview is ready or while connected without an active generation task.
+    /// The SDK saves the selection until capture starts. During capture, the SDK verifies the new
+    /// input before returning and tries to restore the previous input if switching fails.
+    ///
+    /// - Parameter deviceId: An ID from `MediaDevices.listMicrophoneDevices()`, or `nil` for
+    ///   system-default routing.
+    /// - Throws: An error if the state, stream, input selection, or audio routing prevents switching.
+    func switchMicrophone(deviceId: String?) async throws
+
     /// Creates a continuous video frame stream from encoded image data.
     ///
     /// The stream retains the media aspect ratio; the model selects the generation canvas

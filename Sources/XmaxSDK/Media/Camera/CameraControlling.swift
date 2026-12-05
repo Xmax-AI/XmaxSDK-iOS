@@ -62,6 +62,9 @@ protocol CameraControlling: Sendable {
     /// Verifies that the explicitly selected microphone is active before publication.
     func waitForMicrophoneInput() async throws
 
+    /// Switches microphone inputs or saves the choice until capture starts.
+    func switchMicrophone(deviceId: String?) async throws
+
     /// Stops microphone capture while retaining its configuration.
     ///
     /// - Throws: An error if RTC microphone capture cannot stop.
