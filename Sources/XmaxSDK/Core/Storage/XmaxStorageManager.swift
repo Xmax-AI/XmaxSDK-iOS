@@ -38,21 +38,13 @@ final class XmaxStorageManager: XmaxStorageManaging, Sendable {
         )
     }
 
-    /// Uploads encoded image data.
-    ///
-    /// - Parameters:
-    ///   - data: The encoded image file data.
-    ///   - fileName: The filename, including its extension.
-    ///   - contentType: The file's MIME type, such as `image/jpeg`.
-    ///   - progress: The transfer progress handler, or `nil` to omit progress notifications.
-    ///
-    /// - Returns: The remote file URL, object key, and entity tag, if available.
-    ///
-    /// - Throws: An error if input validation, credential retrieval, or the upload fails.
+    /// Uploads encoded image data with the selected compression and safety check options.
     func uploadImage(
         _ data: Data,
         fileName: String,
         contentType: String,
+        safetyCheck: Bool,
+        compression: Bool,
         progress: XmaxStorageProgressHandler?
     ) async throws -> XmaxUploadedFile {
         try await uploadedFile {
@@ -60,83 +52,27 @@ final class XmaxStorageManager: XmaxStorageManaging, Sendable {
                 data: data,
                 fileName: fileName,
                 contentType: contentType,
+                safetyCheck: safetyCheck,
+                compression: compression,
                 progress: progressListener(progress)
             )
         }
     }
 
-    /// Uploads a local image file.
-    ///
-    /// - Parameters:
-    ///   - fileURL: The URL of a readable local image file.
-    ///   - contentType: The file's MIME type, or `nil` to infer it from the filename.
-    ///   - progress: The transfer progress handler, or `nil` to omit progress notifications.
-    ///
-    /// - Returns: The remote file URL, object key, and entity tag, if available.
-    ///
-    /// - Throws: An error if input validation, credential retrieval, or the upload fails.
+    /// Uploads a local image file with the selected compression and safety check options.
     func uploadImage(
         at fileURL: URL,
         contentType: String?,
+        safetyCheck: Bool,
+        compression: Bool,
         progress: XmaxStorageProgressHandler?
     ) async throws -> XmaxUploadedFile {
         try await uploadedFile {
             try await storageService.uploadImageFile(
                 fileURL: fileURL,
                 contentType: contentType,
-                progress: progressListener(progress)
-            )
-        }
-    }
-
-    /// Uploads encoded image data and checks its content before returning.
-    ///
-    /// - Parameters:
-    ///   - data: The encoded image file data.
-    ///   - fileName: The filename, including its extension.
-    ///   - contentType: The file's MIME type, such as `image/jpeg`.
-    ///   - progress: The transfer progress handler, or `nil` to omit progress notifications.
-    ///
-    /// - Returns: The remote file URL, object key, and entity tag, if available.
-    ///
-    /// - Throws: An error if input validation, credential retrieval, the upload, or the content
-    ///   safety check fails.
-    func uploadImageWithSafetyCheck(
-        _ data: Data,
-        fileName: String,
-        contentType: String,
-        progress: XmaxStorageProgressHandler?
-    ) async throws -> XmaxUploadedFile {
-        try await uploadedFile {
-            try await storageService.uploadImageWithSafetyCheck(
-                data: data,
-                fileName: fileName,
-                contentType: contentType,
-                progress: progressListener(progress)
-            )
-        }
-    }
-
-    /// Uploads a local image file and checks its content before returning.
-    ///
-    /// - Parameters:
-    ///   - fileURL: The URL of a readable local image file.
-    ///   - contentType: The file's MIME type, or `nil` to infer it from the filename.
-    ///   - progress: The transfer progress handler, or `nil` to omit progress notifications.
-    ///
-    /// - Returns: The remote file URL, object key, and entity tag, if available.
-    ///
-    /// - Throws: An error if input validation, credential retrieval, the upload, or the content
-    ///   safety check fails.
-    func uploadImageWithSafetyCheck(
-        at fileURL: URL,
-        contentType: String?,
-        progress: XmaxStorageProgressHandler?
-    ) async throws -> XmaxUploadedFile {
-        try await uploadedFile {
-            try await storageService.uploadImageFileWithSafetyCheck(
-                fileURL: fileURL,
-                contentType: contentType,
+                safetyCheck: safetyCheck,
+                compression: compression,
                 progress: progressListener(progress)
             )
         }

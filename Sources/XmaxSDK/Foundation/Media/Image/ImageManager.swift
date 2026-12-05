@@ -8,10 +8,12 @@
 //  Copyright (c) 2026 XMAX.AI PTE. LTD.
 //
 
+import CoreGraphics
 import Foundation
 import ImageIO
+import UniformTypeIdentifiers
 
-/// An ImageIO image decoder.
+/// Decodes images and encodes resized JPEGs using ImageIO.
 final class ImageManager: ImageManaging, Sendable {
 
     /// Decodes image data and applies its orientation.
@@ -32,6 +34,69 @@ final class ImageManager: ImageManaging, Sendable {
         else {
             throw Self.processingError("Failed to create image source from data")
         }
+        let (width, height, _) = try Self.imageMetadata(source)
+        let image = try Self.decodeThumbnail(source, maximumPixelSize: max(width, height))
+        return CoreGraphicsDecodedImage(image: image)
+    }
+
+    /// Encodes the first image as an orientation-corrected JPEG within a pixel area limit.
+    ///
+    /// - Parameters:
+    ///   - source: The encoded image source.
+    ///   - maximumPixels: The maximum product of the output width and height.
+    ///   - quality: The JPEG encoder quality from zero to one.
+    /// - Returns: The encoded JPEG data.
+    /// - Throws: A media error if decoding, resizing, or encoding fails.
+    func encodeJPEG(
+        _ source: CGImageSource,
+        maximumPixels: Int,
+        quality: Double
+    ) throws -> Data {
+        let (width, height, orientation) = try Self.imageMetadata(source)
+        let scale = min(1, sqrt(Double(maximumPixels) / (Double(width) * Double(height))))
+        let targetWidth = max(1, min(maximumPixels, Int(Double(width) * scale)))
+        let targetHeight = max(1, min(maximumPixels / targetWidth, Int(Double(height) * scale)))
+        let swapsDimensions = (5...8).contains(orientation)
+        let outputWidth = swapsDimensions ? targetHeight : targetWidth
+        let outputHeight = swapsDimensions ? targetWidth : targetHeight
+        let image = try Self.decodeThumbnail(source, maximumPixelSize: max(outputWidth, outputHeight))
+
+        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+            let context = CGContext(
+                data: nil,
+                width: outputWidth,
+                height: outputHeight,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+            )
+        else {
+            throw Self.processingError("Failed to create the upload image buffer")
+        }
+
+        let bounds = CGRect(x: 0, y: 0, width: outputWidth, height: outputHeight)
+        context.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
+        context.fill(bounds)
+        context.interpolationQuality = .high
+        context.draw(image, in: bounds)
+
+        let output = NSMutableData()
+        guard let opaqueImage = context.makeImage(),
+            let destination = CGImageDestinationCreateWithData(output, UTType.jpeg.identifier as CFString, 1, nil)
+        else {
+            throw Self.processingError("Failed to create the JPEG encoder")
+        }
+        let properties = [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary
+        CGImageDestinationAddImage(destination, opaqueImage, properties)
+        guard CGImageDestinationFinalize(destination) else {
+            throw Self.processingError("Failed to encode image as JPEG")
+        }
+        return output as Data
+    }
+
+    /// Reads the encoded pixel dimensions and EXIF orientation of the first image.
+    private static func imageMetadata(_ source: CGImageSource) throws -> (Int, Int, Int) {
         guard CGImageSourceGetCount(source) > 0,
             let properties = CGImageSourceCopyPropertiesAtIndex(
                 source,
@@ -43,15 +108,18 @@ final class ImageManager: ImageManaging, Sendable {
             ] as? NSNumber,
             let rawHeight = properties[
                 kCGImagePropertyPixelHeight
-            ] as? NSNumber
+            ] as? NSNumber,
+            rawWidth.intValue > 0, rawHeight.intValue > 0
         else {
             throw Self.processingError("Failed to read image metadata")
         }
 
-        let maximumPixelSize = max(
-            rawWidth.intValue,
-            rawHeight.intValue
-        )
+        let orientation = (properties[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+        return (rawWidth.intValue, rawHeight.intValue, orientation)
+    }
+
+    /// Decodes the first image with its orientation applied and its maximum dimension bounded.
+    private static func decodeThumbnail(_ source: CGImageSource, maximumPixelSize: Int) throws -> CGImage {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
@@ -68,7 +136,7 @@ final class ImageManager: ImageManaging, Sendable {
             throw Self.processingError("Failed to decode image")
         }
 
-        return CoreGraphicsDecodedImage(image: image)
+        return image
     }
 
     /// Creates an image processing error.

@@ -1001,7 +1001,7 @@ final class RealtimeViewController: UIViewController, UIGestureRecognizerDelegat
             imageData,
             fileName: "touch-animation-\(UUID().uuidString).jpg",
             contentType: "image/jpeg",
-            progress: nil
+            compression: false
         )
         try Task.checkCancellation()
         let referencePath = uploaded.url.absoluteString
@@ -1033,11 +1033,7 @@ final class RealtimeViewController: UIViewController, UIGestureRecognizerDelegat
                     )
                 )
                 let storageManager = try client.createStorageManager()
-                let uploaded = try await storageManager.uploadImage(
-                    at: fileURL,
-                    contentType: nil,
-                    progress: nil
-                )
+                let uploaded = try await storageManager.uploadImage(at: fileURL)
                 guard !Task.isCancelled else { return }
                 await MainActor.run { [weak self, reference] in
                     self?.finishReferenceUpload(

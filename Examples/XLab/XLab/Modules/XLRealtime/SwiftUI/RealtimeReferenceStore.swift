@@ -138,11 +138,7 @@ final class RealtimeReferenceStore: ObservableObject {
                     )
                 )
                 let storageManager = try client.createStorageManager()
-                let uploaded = try await storageManager.uploadImage(
-                    at: fileURL,
-                    contentType: nil,
-                    progress: nil
-                )
+                let uploaded = try await storageManager.uploadImage(at: fileURL)
                 try Task.checkCancellation()
                 self?.finishUpload(
                     reference,

@@ -44,21 +44,13 @@ final class StorageService: StorageServicing, Sendable {
         self.identifierGenerator = identifierGenerator
     }
 
-    /// Uploads encoded image data.
-    ///
-    /// - Parameters:
-    ///   - data: The encoded image file data.
-    ///   - fileName: The filename, including its extension.
-    ///   - contentType: The file's MIME type.
-    ///   - progress: The byte progress handler, or `nil` to omit notifications.
-    ///
-    /// - Returns: The uploaded URL, object key, and available ETag.
-    ///
-    /// - Throws: An error if input validation, credential retrieval, or uploading fails.
+    /// Uploads encoded image data with optional JPEG compression and safety verification.
     func uploadImage(
         data: Data,
         fileName: String,
         contentType: String,
+        safetyCheck: Bool = false,
+        compression: Bool = true,
         progress: StorageProgressListener? = nil
     ) async throws -> StoredFile {
         try await upload(
@@ -66,24 +58,18 @@ final class StorageService: StorageServicing, Sendable {
             fileName: fileName,
             contentType: contentType,
             mediaType: .image,
-            checksSafety: false,
+            checksSafety: safetyCheck,
+            compression: compression,
             progress: progress
         )
     }
 
-    /// Uploads a local image file.
-    ///
-    /// - Parameters:
-    ///   - fileURL: The readable local image URL.
-    ///   - contentType: The MIME type, or `nil` to infer it from the filename.
-    ///   - progress: The byte progress handler, or `nil` to omit notifications.
-    ///
-    /// - Returns: The uploaded URL, object key, and available ETag.
-    ///
-    /// - Throws: An error if the file is invalid, credentials are unavailable, or uploading fails.
+    /// Uploads a local image file with optional JPEG compression and safety verification.
     func uploadImageFile(
         fileURL: URL,
         contentType: String? = nil,
+        safetyCheck: Bool = false,
+        compression: Bool = true,
         progress: StorageProgressListener? = nil
     ) async throws -> StoredFile {
         let fileName = fileURL.lastPathComponent
@@ -92,62 +78,8 @@ final class StorageService: StorageServicing, Sendable {
             fileName: fileName,
             contentType: contentType ?? inferImageContentType(fileName),
             mediaType: .image,
-            checksSafety: false,
-            progress: progress
-        )
-    }
-
-    /// Uploads image data and verifies content safety.
-    ///
-    /// - Parameters:
-    ///   - data: The encoded image file data.
-    ///   - fileName: The filename, including its extension.
-    ///   - contentType: The file's MIME type.
-    ///   - progress: The byte progress handler, or `nil` to omit notifications.
-    ///
-    /// - Returns: The uploaded URL, object key, and available ETag.
-    ///
-    /// - Throws: An error if input validation, credentials, uploading, or safety verification
-    ///   fails.
-    func uploadImageWithSafetyCheck(
-        data: Data,
-        fileName: String,
-        contentType: String,
-        progress: StorageProgressListener? = nil
-    ) async throws -> StoredFile {
-        try await upload(
-            source: .data(data),
-            fileName: fileName,
-            contentType: contentType,
-            mediaType: .image,
-            checksSafety: true,
-            progress: progress
-        )
-    }
-
-    /// Uploads a local image and verifies content safety.
-    ///
-    /// - Parameters:
-    ///   - fileURL: The readable local image URL.
-    ///   - contentType: The MIME type, or `nil` to infer it from the filename.
-    ///   - progress: The byte progress handler, or `nil` to omit notifications.
-    ///
-    /// - Returns: The uploaded URL, object key, and available ETag.
-    ///
-    /// - Throws: An error if the file is invalid, credentials are unavailable, or uploading or
-    ///   safety verification fails.
-    func uploadImageFileWithSafetyCheck(
-        fileURL: URL,
-        contentType: String? = nil,
-        progress: StorageProgressListener? = nil
-    ) async throws -> StoredFile {
-        let fileName = fileURL.lastPathComponent
-        return try await upload(
-            source: .file(fileURL),
-            fileName: fileName,
-            contentType: contentType ?? inferImageContentType(fileName),
-            mediaType: .image,
-            checksSafety: true,
+            checksSafety: safetyCheck,
+            compression: compression,
             progress: progress
         )
     }
@@ -459,6 +391,7 @@ private extension StorageService {
     ///   - contentType: The upload MIME type.
     ///   - mediaType: The media validation and metadata type.
     ///   - checksSafety: Whether to verify image safety after upload.
+    ///   - compression: Whether to resize and encode the image as JPEG before transfer.
     ///   - progress: The byte progress handler, or `nil` to omit notifications.
     ///
     /// - Returns: The uploaded file after any required safety check.
@@ -471,6 +404,7 @@ private extension StorageService {
         contentType: String,
         mediaType: StorageMediaType,
         checksSafety: Bool,
+        compression: Bool = false,
         progress: StorageProgressListener?
     ) async throws -> StoredFile {
         let startedAt = Date()
@@ -482,9 +416,32 @@ private extension StorageService {
                 contentType: contentType,
                 mediaType: mediaType
             )
-            let byteCount = try sourceByteCount(source)
+            let uploadSource: StorageUploadSource
+            let uploadName: String
+            let uploadContentType: String
+            if compression {
+                try Task.checkCancellation()
+                guard let imageSource = makeImageSource(source) else {
+                    throw XmaxError(code: .mediaError, message: "Failed to decode image for upload")
+                }
+                let jpeg = try ImageManager().encodeJPEG(
+                    imageSource,
+                    maximumPixels: 1080 * 1920,
+                    quality: 0.90
+                )
+                try Task.checkCancellation()
+                uploadSource = .data(jpeg)
+                uploadName = (safeName as NSString).deletingPathExtension + ".jpg"
+                uploadContentType = "image/jpeg"
+            } else {
+                uploadSource = source
+                uploadName = safeName
+                uploadContentType = contentType.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+
+            let byteCount = try sourceByteCount(uploadSource)
             let resolution = await readResolution(
-                source: source,
+                source: uploadSource,
                 mediaType: mediaType
             )
 
@@ -499,14 +456,12 @@ private extension StorageService {
             let temporary = try await fetchStorageConfiguration()
             let objectKey = makeObjectKey(
                 prefix: temporary.prefix,
-                fileName: safeName
+                fileName: uploadName
             )
             let stored = try await storageManager.upload(
-                source: source,
+                source: uploadSource,
                 objectKey: objectKey,
-                contentType: contentType.trimmingCharacters(
-                    in: .whitespacesAndNewlines
-                ),
+                contentType: uploadContentType,
                 configuration: temporary.configuration,
                 progress: progress
             )
@@ -911,21 +866,7 @@ private extension StorageService {
     func readImageResolution(
         _ source: StorageUploadSource
     ) throws -> String {
-        let imageSource: CGImageSource?
-        switch source {
-        case .data(let data):
-            imageSource = CGImageSourceCreateWithData(
-                data as CFData,
-                nil
-            )
-        case .file(let fileURL):
-            imageSource = CGImageSourceCreateWithURL(
-                fileURL as CFURL,
-                nil
-            )
-        }
-
-        guard let imageSource,
+        guard let imageSource = makeImageSource(source),
             let properties = CGImageSourceCopyPropertiesAtIndex(
                 imageSource,
                 0,
@@ -941,6 +882,18 @@ private extension StorageService {
             width: width.intValue,
             height: height.intValue
         )
+    }
+
+    /// Opens the encoded image for metadata reading or bounded decoding.
+    func makeImageSource(_ source: StorageUploadSource) -> CGImageSource? {
+        let options = [kCGImageSourceShouldCache: false] as CFDictionary
+        switch source {
+        case .data(let data):
+            return CGImageSourceCreateWithData(data as CFData, options)
+        case .file(let fileURL):
+            guard fileURL.isFileURL else { return nil }
+            return CGImageSourceCreateWithURL(fileURL as CFURL, options)
+        }
     }
 
     /// Reads a video's oriented display dimensions.

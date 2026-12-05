@@ -13,73 +13,22 @@ import Foundation
 /// An interface for image and video transfers and image safety.
 protocol StorageServicing: Sendable {
 
-    /// Uploads encoded image data.
-    ///
-    /// - Parameters:
-    ///   - data: The encoded image file data.
-    ///   - fileName: The filename, including its extension.
-    ///   - contentType: The file's MIME type.
-    ///   - progress: The byte progress handler, or `nil` to omit notifications.
-    ///
-    /// - Returns: The uploaded URL, object key, and available ETag.
-    ///
-    /// - Throws: An error if input validation, credential retrieval, or uploading fails.
+    /// Uploads encoded image data with optional JPEG compression and safety verification.
     func uploadImage(
         data: Data,
         fileName: String,
         contentType: String,
+        safetyCheck: Bool,
+        compression: Bool,
         progress: StorageProgressListener?
     ) async throws -> StoredFile
 
-    /// Uploads a local image file.
-    ///
-    /// - Parameters:
-    ///   - fileURL: The readable local image URL.
-    ///   - contentType: The MIME type, or `nil` to infer it from the filename.
-    ///   - progress: The byte progress handler, or `nil` to omit notifications.
-    ///
-    /// - Returns: The uploaded URL, object key, and available ETag.
-    ///
-    /// - Throws: An error if the file is invalid, credentials are unavailable, or uploading fails.
+    /// Uploads a local image file with optional JPEG compression and safety verification.
     func uploadImageFile(
         fileURL: URL,
         contentType: String?,
-        progress: StorageProgressListener?
-    ) async throws -> StoredFile
-
-    /// Uploads image data and verifies content safety.
-    ///
-    /// - Parameters:
-    ///   - data: The encoded image file data.
-    ///   - fileName: The filename, including its extension.
-    ///   - contentType: The file's MIME type.
-    ///   - progress: The byte progress handler, or `nil` to omit notifications.
-    ///
-    /// - Returns: The uploaded URL, object key, and available ETag.
-    ///
-    /// - Throws: An error if input validation, credentials, uploading, or safety verification
-    ///   fails.
-    func uploadImageWithSafetyCheck(
-        data: Data,
-        fileName: String,
-        contentType: String,
-        progress: StorageProgressListener?
-    ) async throws -> StoredFile
-
-    /// Uploads a local image and verifies content safety.
-    ///
-    /// - Parameters:
-    ///   - fileURL: The readable local image URL.
-    ///   - contentType: The MIME type, or `nil` to infer it from the filename.
-    ///   - progress: The byte progress handler, or `nil` to omit notifications.
-    ///
-    /// - Returns: The uploaded URL, object key, and available ETag.
-    ///
-    /// - Throws: An error if the file is invalid, credentials are unavailable, or uploading or
-    ///   safety verification fails.
-    func uploadImageFileWithSafetyCheck(
-        fileURL: URL,
-        contentType: String?,
+        safetyCheck: Bool,
+        compression: Bool,
         progress: StorageProgressListener?
     ) async throws -> StoredFile
 

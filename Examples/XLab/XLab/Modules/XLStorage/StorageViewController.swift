@@ -832,14 +832,14 @@ final class StorageViewController: UIViewController {
                 }
                 let uploaded: XmaxUploadedFile
                 switch kind {
-                case .image where withSafetyCheck:
-                    uploaded = try await storage.uploadImageWithSafetyCheck(
+                case .image:
+                    uploaded = try await storage.uploadImage(
                         at: fileURL,
                         contentType: nil,
+                        safetyCheck: withSafetyCheck,
+                        compression: true,
                         progress: progress
                     )
-                case .image:
-                    uploaded = try await storage.uploadImage(at: fileURL, contentType: nil, progress: progress)
                 case .video:
                     uploaded = try await storage.uploadVideo(at: fileURL, contentType: nil, progress: progress)
                 }
