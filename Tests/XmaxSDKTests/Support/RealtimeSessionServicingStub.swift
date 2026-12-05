@@ -13,7 +13,7 @@ import Foundation
 @testable import XmaxSDK
 
 enum RealtimeSessionServicingCall: Equatable {
-    case createSession(RealtimeModel)
+    case createSession(String)
     case startHeartbeat(String)
     case stopHeartbeat
     case closeSession(String)
@@ -48,9 +48,9 @@ final class RealtimeSessionServicingStub: RealtimeSessionServicing,
         lock.withLock { storedCalls }
     }
 
-    func createSession(model: RealtimeModel) async throws -> RealtimeSession {
+    func createSession(modelID: String) async throws -> RealtimeSession {
         try lock.withLock {
-            storedCalls.append(.createSession(model))
+            storedCalls.append(.createSession(modelID))
             if let createError {
                 throw createError
             }

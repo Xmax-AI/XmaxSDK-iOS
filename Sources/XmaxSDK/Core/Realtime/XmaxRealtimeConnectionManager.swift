@@ -145,7 +145,7 @@ actor XmaxRealtimeConnectionManager {
     /// The returned stream may not yet have a displayable frame.
     ///
     /// - Parameters:
-    ///   - model: The generation model for this session.
+    ///   - modelID: The requested server model identifier for this session.
     ///   - videoFormat: The resolved local media format used to initialize the interaction
     ///     coordinate space and remote track.
     ///   - targetSize: The server's target output dimensions, or `nil` to use the resolved media
@@ -159,7 +159,7 @@ actor XmaxRealtimeConnectionManager {
     /// - Throws: An error if session creation, RTC connection, or local publishing fails, or if the
     ///   connection operation is cancelled.
     func connect(
-        model: RealtimeModel,
+        modelID: String,
         videoFormat: RealtimeVideoFormat,
         targetSize: CGSize? = nil,
         includeLocalAudio: Bool,
@@ -175,7 +175,7 @@ actor XmaxRealtimeConnectionManager {
             heartbeatStarted = false
             heartbeatFailureHandler = onHeartbeatFailure
             RealtimeStartup.current?.recordStage(.sessionCreation)
-            session = try await sessionService.createSession(model: model)
+            session = try await sessionService.createSession(modelID: modelID)
             try Self.ensureCurrent(isCurrent)
             guard let session, let connection = session.connection else {
                 throw XmaxError(

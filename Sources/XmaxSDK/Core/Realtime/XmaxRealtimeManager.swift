@@ -1102,7 +1102,7 @@ private extension XmaxRealtimeManager {
         try token.ensureCurrent()
 
         let remoteStream = try await connectionManager.connect(
-            model: options.model,
+            modelID: options.requestedModelID,
             videoFormat: videoFormat,
             targetSize: targetSize,
             includeLocalAudio: await mediaController.hasAudio,

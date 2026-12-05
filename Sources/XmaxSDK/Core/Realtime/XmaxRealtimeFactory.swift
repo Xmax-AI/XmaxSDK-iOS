@@ -81,7 +81,7 @@ enum XmaxRealtimeFactory {
             rtcManager: rtcManager,
             roomController: RoomController(
                 rtcManager: rtcManager,
-                redundantSignalingEnabled: options.model == .x2_1,
+                redundantSignalingEnabled: options.redundantSignalingEnabled,
                 relayMessage: { message in
                     try Task.checkCancellation()
                     let session = await connectionReference.currentSession

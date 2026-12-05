@@ -103,8 +103,13 @@ final class RealtimeEventRelayServiceTests: XCTestCase {
     }
 
     func testFactoryRelaysControlsOnlyForX21WithAModelInstance() async throws {
-        let cases: [(RealtimeModel, String?)] = [(.x2_1, nil), (.x2_1, "instance"), (.x2_1_flash, "instance")]
-        for (model, modelID) in cases {
+        let cases: [(modelID: String, instanceID: String?, shouldRelay: Bool)] = [
+            ("x2.1", nil, false),
+            ("x2.1", "instance", true),
+            ("x2.1-flash", "instance", false),
+            (" Future-Model ", "instance", false),
+        ]
+        for (modelID, instanceID, shouldRelay) in cases {
             var payload: [String: Any] = [
                 "sessionUid": "session", "status": "ACTIVE",
                 "modelExtra": [
@@ -112,7 +117,7 @@ final class RealtimeEventRelayServiceTests: XCTestCase {
                     "rtc_bot_id": "bot", "rtc_app_id": RtcEngineManager.defaultAppID,
                 ],
             ]
-            payload["modelUid"] = modelID
+            payload["modelUid"] = instanceID
             let session = try JSONSerialization.data(withJSONObject: payload)
             let api = RelayTestApiService { request in
                 if request.path == "/session" { return session }
@@ -128,8 +133,8 @@ final class RealtimeEventRelayServiceTests: XCTestCase {
                 return Data(#"{"sessionUid":"session","status":"ACTIVE"}"#.utf8)
             }
             let rtc = RtcManagingStub()
-            let options = RealtimeConfiguration(
-                model: model,
+            let options = try RealtimeConfiguration(
+                model: modelID,
                 isFrameInterpolationEnabled: false,
                 isAdaptiveQualityEnabled: false
             )
@@ -160,9 +165,11 @@ final class RealtimeEventRelayServiceTests: XCTestCase {
             }
             try rtc.emitRemoteVideoFrame()
             _ = try await starting.value
+            let sessionRequest = try XCTUnwrap(api.requests.first { $0.path == "/session" })
+            let sessionBody = try JSONSerialization.jsonObject(with: XCTUnwrap(sessionRequest.body)) as? [String: String]
+            XCTAssertEqual(sessionBody, ["model": modelID])
             try await manager.startGeneration(context: RealtimeContext(prompt: "second"))
             try await manager.setDownlinkQualityLevel(.l3)
-            let shouldRelay = model == .x2_1 && modelID != nil
             if shouldRelay {
                 await eventually {
                     api.requests.filter { $0.path == "/client-event/relay" }.count == 3
@@ -180,7 +187,7 @@ final class RealtimeEventRelayServiceTests: XCTestCase {
                         try JSONSerialization.jsonObject(with: XCTUnwrap(request.body))
                         as! [String: Any]
                     XCTAssertEqual(body["sessionId"] as? String, "session")
-                    XCTAssertEqual(body["modelId"] as? String, modelID)
+                    XCTAssertEqual(body["modelId"] as? String, instanceID)
                     let data = body["data"] as! NSDictionary
                     let original = controls.first { $0["xid"] as? String == data["xid"] as? String }
                     XCTAssertEqual(data, original as NSDictionary?)
@@ -190,12 +197,11 @@ final class RealtimeEventRelayServiceTests: XCTestCase {
             if !shouldRelay {
                 XCTAssertFalse(api.requests.contains { $0.path == "/client-event/relay" })
             }
-            if model == .x2_1_flash {
-                let start = try XCTUnwrap(messages(rtc).first { $0.contains("\"start\"") })
-                let event = try JSONSerialization.jsonObject(with: Data(start.utf8)) as? [String: Any]
-                let params = try XCTUnwrap(event?["params"] as? [String: Any])
-                XCTAssertEqual(params["size"] as? [Int], [1280, 704])
-            }
+            let start = try XCTUnwrap(messages(rtc).first { $0.contains("\"start\"") })
+            let event = try JSONSerialization.jsonObject(with: Data(start.utf8)) as? [String: Any]
+            let params = try XCTUnwrap(event?["params"] as? [String: Any])
+            let expectedSize = modelID == "x2.1-flash" ? [1280, 704] : [1920, 1080]
+            XCTAssertEqual(params["size"] as? [Int], expectedSize)
         }
     }
 

@@ -83,4 +83,31 @@ final class XmaxConfigurationTests: XCTestCase {
         XCTAssertFalse(configuration.isAdaptiveQualityEnabled)
         XCTAssertTrue(configuration.isFrameInterpolationEnabled)
     }
+
+    func testStringIdentifiersForBuiltInModelsUseMatchingConfiguration() throws {
+        for model in RealtimeModel.allCases {
+            let configuration = try RealtimeConfiguration(model: model.rawValue)
+            XCTAssertEqual(configuration, RealtimeConfiguration(model: model))
+            XCTAssertEqual(configuration.redundantSignalingEnabled, model == .x2_1)
+        }
+    }
+
+    func testCustomModelIDUsesX21MediaSettingsAndRemainsDistinct() throws {
+        let modelID = " Future-Model "
+        let configuration = try RealtimeConfiguration(model: modelID)
+
+        XCTAssertEqual(configuration.model, .x2_1)
+        XCTAssertEqual(configuration.requestedModelID, modelID)
+        XCTAssertFalse(configuration.redundantSignalingEnabled)
+        XCTAssertNotEqual(configuration, RealtimeConfiguration(model: .x2_1))
+        XCTAssertNotEqual(configuration, try RealtimeConfiguration(model: "other-model"))
+    }
+
+    func testBlankStringModelIDFailsValidation() {
+        for modelID in ["", " \n\t", "\u{00A0}"] {
+            XCTAssertThrowsError(try RealtimeConfiguration(model: modelID)) { error in
+                XCTAssertEqual((error as? XmaxError)?.code, .invalidConfiguration)
+            }
+        }
+    }
 }

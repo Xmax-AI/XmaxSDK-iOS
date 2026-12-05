@@ -13,14 +13,14 @@ protocol RealtimeSessionServicing: Sendable {
 
     /// Creates a realtime session for the requested model.
     ///
-    /// - Parameter model: The realtime generation model.
+    /// - Parameter modelID: The model identifier sent to the service.
     ///
     /// - Returns: The server session and its RTC credentials.
     ///
     /// - Throws: An error if the request fails, required fields are missing, or the task is
     ///   cancelled.
     func createSession(
-        model: RealtimeModel
+        modelID: String
     ) async throws -> RealtimeSession
 
     /// Starts a session heartbeat, replacing the previous task.

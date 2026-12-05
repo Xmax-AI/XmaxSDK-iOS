@@ -45,18 +45,18 @@ final class RealtimeSessionService: RealtimeSessionServicing, @unchecked Sendabl
 
     /// Creates a realtime session for the requested model.
     ///
-    /// - Parameter model: The realtime generation model.
+    /// - Parameter modelID: The model identifier sent to the service.
     ///
     /// - Returns: The server session and its RTC credentials.
     ///
     /// - Throws: An error if the request fails, required fields are missing, or the task is
     ///   cancelled.
     func createSession(
-        model: RealtimeModel
+        modelID: String
     ) async throws -> RealtimeSession {
         let payload = try await apiService.post(
             "/session",
-            body: CreateSessionRequest(model: model.rawValue),
+            body: CreateSessionRequest(model: modelID),
             as: SessionPayload.self
         )
 

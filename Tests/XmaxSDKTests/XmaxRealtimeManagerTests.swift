@@ -1432,7 +1432,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         )
         XCTAssertEqual(
             components.sessionService.calls.filter {
-                $0 == .createSession(.x2_1)
+                $0 == .createSession("x2.1")
             }.count,
             1
         )
@@ -1789,7 +1789,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         )
 
         XCTAssertFalse(
-            components.sessionService.calls.contains(.createSession(.x2_1))
+            components.sessionService.calls.contains(.createSession("x2.1"))
         )
 
         let startTask = Task {
@@ -1817,7 +1817,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
 
         XCTAssertEqual(remoteStream.id, StreamID.remote.rawValue)
         XCTAssertTrue(
-            components.sessionService.calls.contains(.createSession(.x2_1))
+            components.sessionService.calls.contains(.createSession("x2.1"))
         )
 
         await components.manager.disconnect()
@@ -1939,7 +1939,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         }
         XCTAssertTrue(components.rtcManager.calls.contains(.stopAudioCapture))
         XCTAssertFalse(components.rtcManager.calls.contains(.publishLocalAudio))
-        XCTAssertFalse(components.sessionService.calls.contains(.createSession(.x2_1)))
+        XCTAssertFalse(components.sessionService.calls.contains(.createSession("x2.1")))
         let ownsPreview = await components.mediaController.owns(stream)
         XCTAssertTrue(ownsPreview)
         await components.manager.close()
