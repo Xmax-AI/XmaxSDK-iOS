@@ -40,7 +40,7 @@ public protocol XmaxRealtimeManaging: Sendable {
     /// Updates a ready, disconnected camera stream while preserving its track and view bindings.
     ///
     /// - Parameter videoFormat: The new capture dimensions, frame rate, and encoding settings.
-    ///   Dimensions must match a supported model format.
+    ///   Dimensions must match a supported model format and the frame rate must be in `1...30` fps.
     ///
     /// - Throws: An error if the state or format is invalid, another operation is active, or device
     ///   configuration fails.
@@ -226,7 +226,7 @@ public protocol XmaxRealtimeManaging: Sendable {
     /// receives a valid frame.
     ///
     /// - Parameters:
-    ///   - videoFormat: The camera capture and encoding format.
+    ///   - videoFormat: The camera capture and encoding format with a frame rate in `1...30` fps.
     ///   - position: The camera position to use initially.
     ///   - useMicrophone: Whether to request microphone access during creation and capture audio
     ///     while connected.
@@ -336,10 +336,10 @@ public protocol XmaxRealtimeManaging: Sendable {
 
     /// Binds an external video source with optional audio for realtime generation.
     ///
-    /// The source frame rate and encoding settings are retained. Media dimensions are limited by
-    /// the model's maximum area and aligned to multiples of 4. Camera resolution buckets do not
-    /// apply. Submit frames at `source.videoFormat` dimensions; XmaxSDK resizes them automatically
-    /// and exposes the resolved format through `sink.videoFormat`.
+    /// The source frame rate must be in `1...30` fps. The frame rate and encoding settings are retained.
+    /// Media dimensions are limited by the model's maximum area and aligned to multiples of 4.
+    /// Submit frames at `source.videoFormat` dimensions. XmaxSDK resizes them automatically and
+    /// exposes the resolved format through `sink.videoFormat`.
     ///
     /// Sources declaring `hasAudio` can submit PCM for RTC upload. XmaxSDK doesn't request
     /// microphone permission or play submitted audio locally.

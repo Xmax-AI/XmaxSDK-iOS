@@ -20,7 +20,7 @@ final class RealtimeModelTests: XCTestCase {
         XCTAssertNil(RealtimeModel(rawValue: "x2.1.1-preview-us"))
     }
 
-    func testX21ModelCameraFormats() {
+    func testX21ModelCameraFormats() throws {
         let model = RealtimeModel.x2_1
         XCTAssertEqual(model.displayName, "X2.1")
         XCTAssertEqual(model.defaultFrameRate, 30)
@@ -38,9 +38,13 @@ final class RealtimeModelTests: XCTestCase {
             RealtimeVideoFormat(width: 1152, height: 1536, fps: 30),
             RealtimeVideoFormat(width: 1536, height: 1152, fps: 30)
         ])
+        XCTAssertEqual(try RealtimeCameraRatio.allCases.map(model.resolveCameraPreset), [
+            .resolution1920x1080, .resolution1080x1920, .resolution1408x1408,
+            .resolution1152x1536, .resolution1536x1152
+        ])
     }
 
-    func testX21FlashModelCameraFormats() {
+    func testX21FlashModelCameraFormats() throws {
         let model = RealtimeModel.x2_1_flash
         XCTAssertEqual(model.displayName, "X2.1 Flash")
         XCTAssertEqual(model.defaultFrameRate, 30)
@@ -55,6 +59,10 @@ final class RealtimeModelTests: XCTestCase {
             RealtimeVideoFormat(width: 960, height: 960, fps: 30),
             RealtimeVideoFormat(width: 1024, height: 768, fps: 30),
             RealtimeVideoFormat(width: 768, height: 1024, fps: 30)
+        ])
+        XCTAssertEqual(try RealtimeCameraRatio.allCases.map(model.resolveCameraPreset), [
+            .resolution1280x704, .resolution704x1280, .resolution960x960,
+            .resolution768x1024, .resolution1024x768
         ])
     }
 

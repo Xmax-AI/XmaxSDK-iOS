@@ -100,7 +100,7 @@ final class ExternalVideoController: ExternalVideoControlling, @unchecked Sendab
 
         let requested = source.videoFormat
         let hasAudio = source.hasAudio
-        try requested.validate()
+        try requested.validateForGeneration()
         let size = try mediaService.resolveMediaSize(
             CGSize(
                 width: requested.width,

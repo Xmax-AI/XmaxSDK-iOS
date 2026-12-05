@@ -82,3 +82,29 @@ struct MediaPlaybackTimeline: Sendable {
         )
     }
 }
+
+/// Caps file video cadence on the shared playback timeline, including across loop boundaries.
+struct VideoFrameSampler {
+    let frameIntervalNanoseconds: UInt64
+    private var lastTarget: UInt64?
+
+    init(maximumFrameRate: Int) {
+        let frameRate = UInt64(maximumFrameRate)
+        frameIntervalNanoseconds = (1_000_000_000 + frameRate - 1) / frameRate
+    }
+
+    /// Defers an early frame to the next available slot within the current loop.
+    func target(for sourceTarget: UInt64, before cycleEnd: UInt64) -> UInt64? {
+        guard sourceTarget < cycleEnd else { return nil }
+        guard let lastTarget else { return sourceTarget }
+        guard sourceTarget > lastTarget, cycleEnd - lastTarget > frameIntervalNanoseconds else {
+            return nil
+        }
+        return max(sourceTarget, lastTarget + frameIntervalNanoseconds)
+    }
+
+    /// Advances the sampler once a frame has been delivered.
+    mutating func recordDelivery(at target: UInt64) {
+        lastTarget = target
+    }
+}

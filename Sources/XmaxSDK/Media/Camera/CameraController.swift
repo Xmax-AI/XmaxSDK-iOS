@@ -582,7 +582,7 @@ private extension CameraController {
     func resolveVideoFormat(
         _ videoFormat: RealtimeVideoFormat
     ) throws -> RealtimeVideoFormat {
-        try videoFormat.validate()
+        try videoFormat.validateForGeneration()
         let resolvedMediaSize = try mediaService.resolveMediaSize(
             CGSize(
                 width: videoFormat.width,

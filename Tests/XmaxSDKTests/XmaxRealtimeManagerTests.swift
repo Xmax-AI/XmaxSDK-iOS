@@ -2368,7 +2368,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         try await components.manager.stopLocalCameraStream()
     }
 
-    func testCameraFormatUpdateRequiresReadyPreviewAndPreservesEncodingOptions() async throws {
+    func testCameraRatioUpdateRequiresReadyPreviewAndPreservesEncodingOptions() async throws {
         let components = makeComponents(cameraMediaService: MediaService(model: .x2_1))
         let manager: any XmaxRealtimeManaging = components.manager
         let initial = RealtimeVideoFormat(
@@ -2382,7 +2382,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         }
         let stream = try await manager.createLocalCameraStream(videoFormat: initial)
         do {
-            try await manager.updateCameraFormat(updated)
+            try await manager.updateCameraFormat(.ratio16x9)
             XCTFail("Expected update during preparation to fail")
         } catch {
             XCTAssertEqual((error as? XmaxError)?.code, .invalidConfiguration)
@@ -2395,7 +2395,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         await fulfillment(of: [ready], timeout: 2)
         await manager.setStateListener(nil)
 
-        try await manager.updateCameraFormat(updated)
+        try await manager.updateCameraFormat(.ratio16x9)
         let current = await manager.currentCameraVideoFormat
         let preset = await manager.currentCameraPreset
         XCTAssertEqual(current, updated)
@@ -2403,14 +2403,24 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         XCTAssertEqual(track.videoFormat, current)
         XCTAssertEqual(view.bounds, .zero)
 
-        try await manager.connect(localStream: stream)
+        _ = try await manager.connect(localStream: stream)
         do {
-            try await manager.updateCameraFormat(initial)
+            try await manager.updateCameraFormat(.ratio9x16)
             XCTFail("Expected update while connected to fail")
         } catch {
             XCTAssertEqual((error as? XmaxError)?.code, .invalidConfiguration)
         }
         XCTAssertEqual(track.videoFormat, current)
+        await manager.close()
+    }
+
+    func testCameraRatioCreationUsesSelectedModelDimensions() async throws {
+        let components = makeComponents(cameraMediaService: MediaService(model: .x2_1_flash), model: .x2_1_flash)
+        let manager: any XmaxRealtimeManaging = components.manager
+        let stream = try await manager.createLocalCameraStream(videoFormat: .ratio9x16, position: .back)
+
+        XCTAssertEqual(stream.videoTrack?.videoFormat, RealtimeVideoFormat(width: 704, height: 1280, fps: 30))
+        XCTAssertEqual(stream.videoTrack?.position, .back)
         await manager.close()
     }
 

@@ -32,7 +32,7 @@ public struct RealtimeVideoFormat: Equatable, Sendable {
     /// The positive, even video height, in pixels.
     public let height: Int
 
-    /// The positive frame rate, in frames per second.
+    /// The positive frame rate, in frames per second. Realtime generation input accepts up to 30 fps.
     public let fps: Int
 
     /// The minimum uplink bitrate, in kbps. `nil` uses 500, capped by the maximum; zero disables
@@ -101,6 +101,20 @@ public struct RealtimeVideoFormat: Equatable, Sendable {
 }
 
 extension RealtimeVideoFormat {
+
+    /// The maximum frame rate for video submitted to realtime generation.
+    static let maximumGenerationInputFrameRate = 30
+
+    /// Validates a format used as a realtime generation input.
+    func validateForGeneration() throws {
+        try validate()
+        guard fps <= Self.maximumGenerationInputFrameRate else {
+            throw XmaxError(
+                code: .invalidConfiguration,
+                message: "Realtime generation input frame rate must not exceed \(Self.maximumGenerationInputFrameRate) fps"
+            )
+        }
+    }
 
     /// The video format dimensions, in pixels.
     var size: CGSize {

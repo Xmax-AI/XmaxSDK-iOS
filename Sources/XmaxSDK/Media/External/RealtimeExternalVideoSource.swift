@@ -22,7 +22,7 @@ import CoreVideo
 @MainActor
 public protocol RealtimeExternalVideoSource: AnyObject, Sendable {
 
-    /// The source frame dimensions, frame rate, and encoding options.
+    /// The source frame dimensions, frame rate in `1...30` fps, and encoding options.
     ///
     /// Keep this value unchanged until frame delivery stops.
     var videoFormat: RealtimeVideoFormat {

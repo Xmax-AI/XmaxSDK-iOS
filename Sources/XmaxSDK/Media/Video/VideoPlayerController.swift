@@ -369,10 +369,7 @@ private extension VideoPlayerController {
         timeline: MediaPlaybackTimeline,
         handler: @escaping VideoHandler
     ) async throws {
-        let frameIntervalSeconds = 1 / Double(configuration.videoFormat.fps)
-        let frameIntervalNanoseconds = UInt64(
-            frameIntervalSeconds * 1_000_000_000
-        )
+        var sampler = VideoFrameSampler(maximumFrameRate: configuration.videoFormat.fps)
         var loopIndex = 0
 
         while true {
@@ -410,8 +407,8 @@ private extension VideoPlayerController {
                 }
             }
 
-            var yieldedFrame = false
-            var lastYieldedSeconds = -Double.infinity
+            let cycleEnd = timeline.target(loopIndex: loopIndex + 1, mediaOffsetSeconds: 0)
+            var hasPlayableFrame = false
 
             while reader.status == .reading {
                 try Task.checkCancellation()
@@ -429,7 +426,6 @@ private extension VideoPlayerController {
                     CMTimeGetSeconds(relativeTime)
                 )
                 guard relativeSeconds.isFinite,
-                    relativeSeconds - lastYieldedSeconds >= frameIntervalSeconds * 0.75,
                     let pixelBuffer = CMSampleBufferGetImageBuffer(
                         sampleBuffer
                     )
@@ -437,12 +433,18 @@ private extension VideoPlayerController {
                     continue
                 }
 
-                let target = timeline.target(
+                let sourceTarget = timeline.target(
                     loopIndex: loopIndex,
                     mediaOffsetSeconds: relativeSeconds
                 )
+                guard sourceTarget < cycleEnd else { continue }
                 let now = DispatchTime.now().uptimeNanoseconds
-                if now > target, now - target > frameIntervalNanoseconds {
+                if now > sourceTarget, now - sourceTarget > sampler.frameIntervalNanoseconds {
+                    continue
+                }
+                guard let target = sampler.target(for: sourceTarget, before: cycleEnd) else {
+                    // A short loop can fall entirely between delivery slots.
+                    hasPlayableFrame = true
                     continue
                 }
 
@@ -465,8 +467,8 @@ private extension VideoPlayerController {
 
                 try await sleep(untilNanoseconds: target)
                 try handler(frame)
-                yieldedFrame = true
-                lastYieldedSeconds = relativeSeconds
+                sampler.recordDelivery(at: target)
+                hasPlayableFrame = true
             }
 
             if reader.status == .failed {
@@ -476,16 +478,12 @@ private extension VideoPlayerController {
                 )
             }
 
-            guard yieldedFrame else {
+            guard hasPlayableFrame else {
                 throw mediaError("The media file produced no video frames")
             }
 
             loopIndex += 1
-            let nextLoop = timeline.target(
-                loopIndex: loopIndex,
-                mediaOffsetSeconds: 0
-            )
-            try await sleep(untilNanoseconds: nextLoop)
+            try await sleep(untilNanoseconds: cycleEnd)
         }
     }
 

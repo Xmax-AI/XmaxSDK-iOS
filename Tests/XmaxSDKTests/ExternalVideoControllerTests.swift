@@ -48,11 +48,11 @@ final class ExternalVideoControllerTests: XCTestCase {
     func testResolvesSizePreservesSourceFPSAndEncodingWithoutMicrophone() async throws {
         let rtc = RtcManagingStub()
         let controller = makeController(rtc)
-        let format = RealtimeVideoFormat(width: 3840, height: 2160, fps: 60, minimumBitrate: 600, maximumBitrate: 3000)
+        let format = RealtimeVideoFormat(width: 3840, height: 2160, fps: 24, minimumBitrate: 600, maximumBitrate: 3000)
         let source = RealtimeExternalVideoSourceStub(videoFormat: format)
         let stream = try await controller.createExternalVideoStream(source: source)
         let resolved = try XCTUnwrap(source.sink?.videoFormat)
-        XCTAssertEqual(resolved.fps, 60)
+        XCTAssertEqual(resolved.fps, 24)
         XCTAssertEqual(resolved.minimumBitrate, 600)
         XCTAssertEqual(resolved.maximumBitrate, 3000)
         XCTAssertLessThanOrEqual(resolved.width * resolved.height, RealtimeModel.x2_1.maximumInputPixels)
@@ -61,6 +61,30 @@ final class ExternalVideoControllerTests: XCTestCase {
         XCTAssertEqual(stream.videoTrack?.videoFormat, resolved)
         XCTAssertEqual(rtc.calls, [.preserveAudioSessionOnDisconnect, .useExternalVideoSource])
         XCTAssertNotNil(VideoRenderRegistry.binding(for: try XCTUnwrap(stream.videoTrack)))
+        await controller.stopExternalVideoStream()
+    }
+
+    func testRejectsExternalInputAboveThirtyFPSBeforeBinding() async throws {
+        let rtc = RtcManagingStub()
+        let controller = makeController(rtc)
+        let source = RealtimeExternalVideoSourceStub(
+            videoFormat: RealtimeVideoFormat(width: 1080, height: 1920, fps: 60)
+        )
+        do {
+            _ = try await controller.createExternalVideoStream(source: source)
+            XCTFail("Expected external input above 30 fps to fail")
+        } catch {
+            XCTAssertEqual((error as? XmaxError)?.code, .invalidConfiguration)
+        }
+        XCTAssertNil(source.sink)
+        XCTAssertNil(controller.currentTrack)
+        XCTAssertTrue(rtc.calls.isEmpty)
+
+        let valid = RealtimeExternalVideoSourceStub(
+            videoFormat: RealtimeVideoFormat(width: 1080, height: 1920, fps: 30)
+        )
+        let stream = try await controller.createExternalVideoStream(source: valid)
+        XCTAssertEqual(stream.videoTrack?.videoFormat?.fps, 30)
         await controller.stopExternalVideoStream()
     }
 

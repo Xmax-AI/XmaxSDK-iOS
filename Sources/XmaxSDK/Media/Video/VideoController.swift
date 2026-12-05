@@ -305,7 +305,7 @@ private extension VideoController {
             height: Int(size.height),
             fps: mediaService.model.defaultFrameRate
         )
-        try format.validate()
+        try format.validateForGeneration()
         return format
     }
 }

@@ -65,6 +65,40 @@ final class CameraControllerTests: XCTestCase {
         await controller.stopLocalCameraStream()
     }
 
+    func testCreationAndUpdateRejectInputAboveThirtyFPS() async throws {
+        let capture = CameraCaptureManagingStub()
+        let rtc = RtcManagingStub()
+        let controller = CameraController(
+            rtcManager: rtc, permissionManager: PermissionManagingStub(),
+            mediaService: MediaService(model: .x2_1), captureManager: capture
+        )
+        let tooFast = RealtimeVideoFormat(width: 1080, height: 1920, fps: 31)
+        XCTAssertNoThrow(try tooFast.validate())
+
+        do {
+            _ = try await controller.createLocalCameraStream(videoFormat: tooFast, position: .front)
+            XCTFail("Expected camera creation above 30 fps to fail")
+        } catch {
+            XCTAssertEqual((error as? XmaxError)?.code, .invalidConfiguration)
+        }
+        XCTAssertTrue(capture.calls.isEmpty)
+        XCTAssertTrue(rtc.calls.isEmpty)
+        XCTAssertNil(controller.currentTrack)
+
+        let original = RealtimeModel.x2_1.defaultCameraVideoFormat
+        let stream = try await controller.createLocalCameraStream(videoFormat: original, position: .front)
+        let calls = capture.calls
+        do {
+            try await controller.updateVideoFormat(tooFast)
+            XCTFail("Expected camera update above 30 fps to fail")
+        } catch {
+            XCTAssertEqual((error as? XmaxError)?.code, .invalidConfiguration)
+        }
+        XCTAssertEqual(stream.videoTrack?.videoFormat, original)
+        XCTAssertEqual(capture.calls, calls)
+        await controller.stopLocalCameraStream()
+    }
+
     func testFailedCaptureUpdatePreservesTrackFormat() async throws {
         let capture = CameraCaptureManagingStub(updateError: XmaxError(code: .mediaError, message: "Update failed"))
         let controller = CameraController(

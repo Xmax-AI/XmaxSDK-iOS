@@ -272,7 +272,7 @@ private extension ImageController {
             height: Int(resolvedMediaSize.height),
             fps: mediaService.model.defaultFrameRate
         )
-        try resolvedFormat.validate()
+        try resolvedFormat.validateForGeneration()
         return resolvedFormat
     }
 

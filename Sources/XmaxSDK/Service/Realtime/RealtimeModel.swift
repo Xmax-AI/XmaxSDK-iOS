@@ -34,20 +34,7 @@ public enum RealtimeModel: String, CaseIterable, Sendable {
     /// ratio and use the closest generation canvas. An empty array allows variable canvas
     /// dimensions, resolved using pixel limits and alignment.
     public var supportedVideoFormats: [RealtimeVideoFormat] {
-        let presets: [RealtimeCameraPreset]
-        switch self {
-        case .x2_1:
-            presets = [
-                .resolution1920x1080, .resolution1080x1920, .resolution1408x1408,
-                .resolution1152x1536, .resolution1536x1152
-            ]
-        case .x2_1_flash:
-            presets = [
-                .resolution704x1280, .resolution1280x704, .resolution960x960,
-                .resolution1024x768, .resolution768x1024
-            ]
-        }
-        return presets.map(videoFormat(for:))
+        cameraPresets.map { videoFormat(for: $0.preset) }
     }
 
     /// The minimum local media and uplink area, in pixels; also limits variable generation canvases.
@@ -78,6 +65,38 @@ public enum RealtimeModel: String, CaseIterable, Sendable {
         switch self {
         case .x2_1: videoFormat(for: .resolution1080x1920)
         case .x2_1_flash: videoFormat(for: .resolution704x1280)
+        }
+    }
+
+    /// Resolves the model's supported dimensions for a requested framing ratio.
+    func resolveCameraPreset(_ ratio: RealtimeCameraRatio) throws -> RealtimeCameraPreset {
+        guard let preset = cameraPresets.first(where: { $0.ratio == ratio })?.preset else {
+            throw XmaxError(
+                code: .invalidConfiguration,
+                message: "Model \(rawValue) does not support camera ratio \(ratio)"
+            )
+        }
+        return preset
+    }
+
+    private var cameraPresets: [(ratio: RealtimeCameraRatio, preset: RealtimeCameraPreset)] {
+        switch self {
+        case .x2_1:
+            [
+                (.ratio16x9, .resolution1920x1080),
+                (.ratio9x16, .resolution1080x1920),
+                (.ratio1x1, .resolution1408x1408),
+                (.ratio3x4, .resolution1152x1536),
+                (.ratio4x3, .resolution1536x1152)
+            ]
+        case .x2_1_flash:
+            [
+                (.ratio9x16, .resolution704x1280),
+                (.ratio16x9, .resolution1280x704),
+                (.ratio1x1, .resolution960x960),
+                (.ratio4x3, .resolution1024x768),
+                (.ratio3x4, .resolution768x1024)
+            ]
         }
     }
 

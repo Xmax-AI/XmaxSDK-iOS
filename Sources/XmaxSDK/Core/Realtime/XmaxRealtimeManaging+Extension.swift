@@ -19,6 +19,35 @@ public extension XmaxRealtimeManaging {
     /// Default registration behavior for custom manager implementations.
     func setLocalMediaFrameListener(_ listener: RealtimeMediaFrameListener?) async {}
 
+    /// Creates a camera stream using the model's dimensions for a framing ratio and its default frame rate.
+    /// - Parameters:
+    ///   - videoFormat: The requested camera framing ratio.
+    ///   - position: The initial camera position. The default is the front camera.
+    ///   - useMicrophone: Whether to capture microphone audio while connected.
+    /// - Returns: A media stream containing the local camera track.
+    /// - Throws: An error if the ratio is unsupported, permission is denied, or capture cannot start.
+    func createLocalCameraStream(
+        videoFormat ratio: RealtimeCameraRatio,
+        position: CameraPosition = .front,
+        useMicrophone: Bool = false
+    ) async throws -> RealtimeMediaStream {
+        let preset = try options.model.resolveCameraPreset(ratio)
+        return try await createLocalCameraStream(
+            preset: preset,
+            position: position,
+            useMicrophone: useMicrophone
+        )
+    }
+
+    /// Updates a ready, disconnected camera's framing ratio while preserving the track, frame rate,
+    /// and encoding settings.
+    /// - Parameter ratio: The framing ratio used to select the model's output dimensions.
+    /// - Throws: An error if the ratio or camera state is invalid, or updating capture fails.
+    func updateCameraFormat(_ ratio: RealtimeCameraRatio) async throws {
+        let preset = try options.model.resolveCameraPreset(ratio)
+        try await updateCameraFormat(preset)
+    }
+
     /// Creates a camera stream using a preset and the model's recommended frame rate.
     ///
     /// - Parameters:
