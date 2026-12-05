@@ -1,5 +1,19 @@
+import AVFoundation
 import Foundation
 import XmaxSDK
+
+enum RealtimeCapturePermissions {
+    static func requestCameraAndMicrophone() async throws {
+        guard await AVCaptureDevice.requestAccess(for: .video) else {
+            throw XmaxError(code: .cameraPermissionDenied, message: "Camera permission is unavailable or was denied")
+        }
+        try Task.checkCancellation()
+        guard await AVCaptureDevice.requestAccess(for: .audio) else {
+            throw XmaxError(code: .microphonePermissionDenied, message: "Microphone permission is unavailable or was denied")
+        }
+        try Task.checkCancellation()
+    }
+}
 
 enum RealtimePreferences {
     /// 从本地缓存读取 XLab API Key 使用的键。

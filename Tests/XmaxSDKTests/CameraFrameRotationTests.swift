@@ -15,6 +15,21 @@ import XCTest
 @testable import XmaxSDK
 
 final class CameraFrameRotationTests: XCTestCase {
+    func testClockwiseCorrectionAndMirrorPreserveNV12ChromaPairs() throws {
+        let buffer = try makePortraitBuffer()
+        let rotation = RealtimeCameraRotation.rotation90.frameRotation(relativeTo: .rotation0, mirrored: true)
+        XCTAssertEqual(rotation, .rotation270)
+        let frame = try VideoFrameConverter.convert(
+            pixelBuffer: buffer, outputWidth: 4, outputHeight: 2, rotation: rotation, timestampUs: 123
+        )
+        let mirrored = try VideoFrameConverter.mirrorNV12(frame)
+
+        XCTAssertEqual(mirrored.planes[0].data, Data([8, 6, 4, 2, 7, 5, 3, 1, 102, 202, 101, 201]))
+        XCTAssertEqual(mirrored.planes[1].byteOffset, 8)
+        XCTAssertEqual(mirrored.format, frame.format)
+        XCTAssertEqual(mirrored.timestampUs, frame.timestampUs)
+    }
+
     func testFixedPortraitFrameRotatesIntoEachWindowOrientation() throws {
         let buffer = try makePortraitBuffer()
         let cases: [(CameraOrientation, [UInt8], [UInt8])] = [

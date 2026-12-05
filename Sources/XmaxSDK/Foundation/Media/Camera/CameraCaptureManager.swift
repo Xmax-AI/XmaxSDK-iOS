@@ -38,6 +38,10 @@ final class CameraCaptureManager: NSObject, CameraCaptureManaging, @unchecked Se
     /// The display orientation applied to captured frames.
     private var orientation: CameraOrientation = .portrait
 
+    private var rotation: RealtimeCameraRotation = .rotation0
+    private var mirrored = false
+    private var firstFrame: AsyncThrowingStream<Void, any Error>.Continuation?
+
     /// The handler for oriented and scaled frames.
     private var frameListener: (@Sendable (VideoFrame) throws -> Void)?
 
@@ -53,12 +57,32 @@ final class CameraCaptureManager: NSObject, CameraCaptureManaging, @unchecked Se
     /// Whether a frame processing failure has already been reported for this capture.
     private var hasReportedFrameError = false
 
+    func resolveCamera(_ selection: RealtimeCamera?, frameRate: Int) throws -> CameraDevice {
+        let devices = MediaDevices.captureDevices()
+        let candidates: [AVCaptureDevice]
+        switch selection {
+        case .device(let id):
+            candidates = devices.filter { $0.uniqueID == id }
+        case .position(let position):
+            candidates = devices.filter { MediaDevices.describeCamera($0).position == position }
+        case nil:
+            candidates = devices.filter { $0.position == .front } + devices.filter { $0.position != .front }
+        }
+        guard let device = candidates.first(where: { (try? selectFormat(device: $0, frameRate: frameRate)) != nil }) else {
+            throw Self.cameraError("The requested camera is unavailable or cannot capture at the requested frame rate")
+        }
+        return MediaDevices.describeCamera(device)
+    }
+
     /// Starts capture with upright NV12 frames at the requested dimensions.
     ///
     /// - Parameters:
     ///   - videoFormat: The output pixel format and dimensions.
     ///   - frameRate: The capture frame rate.
-    ///   - position: The camera position.
+    ///   - camera: The resolved camera device.
+    ///   - orientation: The initial interface orientation.
+    ///   - rotation: The clockwise correction relative to that orientation.
+    ///   - mirrored: Whether to mirror the final video pixels horizontally.
     ///   - frameListener: The frame handler, called on the capture queue.
     ///   - errorListener: The capture failure handler.
     ///
@@ -66,11 +90,15 @@ final class CameraCaptureManager: NSObject, CameraCaptureManaging, @unchecked Se
     func start(
         videoFormat: VideoFormat,
         frameRate: Int,
-        position: CameraPosition,
+        camera: CameraDevice,
+        orientation: CameraOrientation,
+        rotation: RealtimeCameraRotation,
+        mirrored: Bool,
         frameListener: @escaping @Sendable (VideoFrame) throws -> Void,
         errorListener: @escaping XmaxErrorListener
     ) async throws {
         try Task.checkCancellation()
+        let (frames, firstFrame) = AsyncThrowingStream<Void, any Error>.makeStream()
 
         try await withCheckedThrowingContinuation {
             (continuation: CheckedContinuation<Void, any Error>) in
@@ -88,8 +116,10 @@ final class CameraCaptureManager: NSObject, CameraCaptureManaging, @unchecked Se
 
                     self.videoFormat = videoFormat
                     self.frameRate = frameRate
-                    orientation =
-                        videoFormat.height >= videoFormat.width ? .portrait : .landscapeRight
+                    self.orientation = orientation
+                    self.rotation = rotation
+                    self.mirrored = mirrored
+                    self.firstFrame = firstFrame
                     self.frameListener = frameListener
                     self.errorListener = errorListener
 
@@ -99,7 +129,7 @@ final class CameraCaptureManager: NSObject, CameraCaptureManaging, @unchecked Se
 
                     do {
                         session.sessionPreset = .inputPriority
-                        try replaceInput(position: position)
+                        try replaceInput(camera: camera)
 
                         guard session.canAddOutput(output) else {
                             throw Self.cameraError("Camera video output is unavailable")
@@ -147,15 +177,36 @@ final class CameraCaptureManager: NSObject, CameraCaptureManaging, @unchecked Se
                 }
             }
         }
+        do {
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                group.addTask {
+                    var iterator = frames.makeAsyncIterator()
+                    guard try await iterator.next() != nil else { throw CancellationError() }
+                }
+                group.addTask {
+                    try await Task.sleep(nanoseconds: 5_000_000_000)
+                    throw Self.cameraError("Timed out waiting for the first camera frame")
+                }
+                defer { group.cancelAll() }
+                _ = try await group.next()
+                try Task.checkCancellation()
+            }
+        } catch {
+            await stop()
+            throw XmaxError.from(error)
+        }
     }
 
     /// Switches cameras while retaining output dimensions and frame rate.
     ///
-    /// - Parameter position: The requested camera position.
+    /// - Parameters:
+    ///   - camera: The resolved camera device.
+    ///   - mirrored: Whether to mirror the final video pixels horizontally.
     ///
     /// - Throws: An error if the camera is unavailable or switching fails.
     func switchCamera(
-        to position: CameraPosition
+        to camera: CameraDevice,
+        mirrored: Bool
     ) async throws {
         try Task.checkCancellation()
 
@@ -175,8 +226,9 @@ final class CameraCaptureManager: NSObject, CameraCaptureManaging, @unchecked Se
                     let previousInput = input
 
                     do {
-                        try replaceInput(position: position)
+                        try replaceInput(camera: camera)
                         try configureConnection()
+                        self.mirrored = mirrored
                     } catch {
                         if let input {
                             session.removeInput(input)
@@ -369,15 +421,24 @@ extension CameraCaptureManager: AVCaptureVideoDataOutputSampleBufferDelegate {
         lastTimestampUs = timestampUs
 
         do {
+            let baseRotation: VideoRotation = isExternalInput ? .rotation0 : orientation.frameRotation
             let frame = try VideoFrameConverter.convert(
                 pixelBuffer: pixelBuffer,
                 outputWidth: videoFormat.width,
                 outputHeight: videoFormat.height,
-                rotation: orientation.frameRotation,
+                rotation: rotation.frameRotation(relativeTo: baseRotation, mirrored: mirrored),
                 timestampUs: timestampUs
             )
-            try frameListener(frame)
+            try frameListener(mirrored ? VideoFrameConverter.mirrorNV12(frame) : frame)
+            firstFrame?.yield(())
+            firstFrame?.finish()
+            firstFrame = nil
         } catch {
+            if let firstFrame {
+                firstFrame.finish(throwing: XmaxError.from(error))
+                self.firstFrame = nil
+                return
+            }
             guard !hasReportedFrameError else {
                 return
             }
@@ -395,18 +456,14 @@ private extension CameraCaptureManager {
 
     /// Replaces the camera input and applies a format supporting the requested frame rate.
     ///
-    /// - Parameter position: The requested camera position.
+    /// - Parameter camera: The resolved camera device.
     ///
     /// - Throws: An error if the camera or format is unavailable or configuration fails.
     func replaceInput(
-        position: CameraPosition
+        camera: CameraDevice
     ) throws {
         guard
-            let device = AVCaptureDevice.default(
-                .builtInWideAngleCamera,
-                for: .video,
-                position: position == .front ? .front : .back
-            )
+            let device = MediaDevices.captureDevices().first(where: { $0.uniqueID == camera.id })
         else {
             throw Self.cameraError("The requested camera is unavailable")
         }
@@ -522,18 +579,32 @@ private extension CameraCaptureManager {
     ///
     /// - Throws: An error if the capture connection or orientation is unavailable.
     func configureConnection() throws {
-        guard let connection = output.connection(with: .video),
-            connection.isVideoOrientationSupported
-        else {
+        guard let connection = output.connection(with: .video) else {
             throw Self.cameraError("Camera video orientation is unavailable")
         }
 
-        // Capture remains portrait-based; the frame converter applies window rotation.
-        connection.videoOrientation = .portrait
+        if #available(iOS 17.0, *), isExternalInput {
+            if connection.isVideoRotationAngleSupported(0) {
+                connection.videoRotationAngle = 0
+            }
+        } else {
+            guard connection.isVideoOrientationSupported else {
+                throw Self.cameraError("Camera video orientation is unavailable")
+            }
+            // Built-in cameras remain portrait-based; the converter applies window rotation.
+            connection.videoOrientation = .portrait
+        }
         if connection.isVideoMirroringSupported {
             connection.automaticallyAdjustsVideoMirroring = false
             connection.isVideoMirrored = false
         }
+    }
+
+    var isExternalInput: Bool {
+        if #available(iOS 17.0, *) {
+            return input?.device.deviceType == .external
+        }
+        return false
     }
 
     /// Observes capture failures and resumes after media service resets or interruptions.
@@ -586,6 +657,8 @@ private extension CameraCaptureManager {
 
     /// Releases capture inputs, outputs, observers, and frame handlers.
     func stopCapture() {
+        firstFrame?.finish(throwing: CancellationError())
+        firstFrame = nil
         frameListener = nil
         errorListener = nil
         videoFormat = nil

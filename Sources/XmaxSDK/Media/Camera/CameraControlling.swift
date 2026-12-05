@@ -29,6 +29,8 @@ protocol CameraControlling: Sendable {
         get
     }
 
+    var warmupMs: Int64 { get }
+
     /// Sets a one-shot readiness handler requiring a valid frame and an attached preview.
     ///
     /// - Parameter handler: The readiness handler, or `nil` to remove it.
@@ -41,8 +43,7 @@ protocol CameraControlling: Sendable {
     /// - Parameters:
     ///   - videoFormat: The requested dimensions, frame rate, and encoding settings, subject to
     ///     model rules.
-    ///   - position: The initial camera position.
-    ///   - useMicrophone: Whether to request microphone access and capture audio while connected.
+    ///   - configuration: The camera and microphone selection and capture settings.
     ///
     /// - Returns: The local camera media stream.
     ///
@@ -50,14 +51,16 @@ protocol CameraControlling: Sendable {
     ///   or capture fails.
     func createLocalCameraStream(
         videoFormat: RealtimeVideoFormat,
-        position: CameraPosition,
-        useMicrophone: Bool
+        configuration: CameraInputConfiguration
     ) async throws -> RealtimeMediaStream
 
     /// Starts configured microphone capture without local audio playback.
     ///
     /// - Throws: An error if RTC audio configuration or microphone capture fails.
     func startMicrophoneCapture() throws
+
+    /// Verifies that the explicitly selected microphone is active before publication.
+    func waitForMicrophoneInput() async throws
 
     /// Stops microphone capture while retaining its configuration.
     ///

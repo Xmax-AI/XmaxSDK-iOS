@@ -100,7 +100,7 @@ public enum RealtimeModel: String, CaseIterable, Sendable {
         }
     }
 
-    private func videoFormat(for preset: RealtimeCameraPreset) -> RealtimeVideoFormat {
+    func videoFormat(for preset: RealtimeCameraPreset) -> RealtimeVideoFormat {
         let size = preset.size
         return RealtimeVideoFormat(
             width: Int(size.width),

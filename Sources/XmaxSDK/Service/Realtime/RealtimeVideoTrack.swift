@@ -37,12 +37,14 @@ public final class RealtimeVideoTrack: @unchecked Sendable {
     init(
         id: String,
         videoFormat: RealtimeVideoFormat? = nil,
-        position: CameraPosition? = nil
+        position: CameraPosition? = nil,
+        cameraDevice: CameraDevice? = nil
     ) {
         self.id = id
         metadata = Metadata(
             videoFormat: videoFormat,
-            position: position
+            position: cameraDevice?.position ?? position,
+            cameraDevice: cameraDevice
         )
     }
 
@@ -58,6 +60,11 @@ public final class RealtimeVideoTrack: @unchecked Sendable {
         metadataLock.withLock {
             metadata.position
         }
+    }
+
+    /// The selected device for a local camera track.
+    public var cameraDevice: CameraDevice? {
+        metadataLock.withLock { metadata.cameraDevice }
     }
 
     /// Updates the track's video format.
@@ -81,6 +88,13 @@ public final class RealtimeVideoTrack: @unchecked Sendable {
             metadata.position = position
         }
     }
+
+    func updateCameraDevice(_ camera: CameraDevice) {
+        metadataLock.withLock {
+            metadata.cameraDevice = camera
+            metadata.position = camera.position
+        }
+    }
 }
 
 private extension RealtimeVideoTrack {
@@ -93,5 +107,7 @@ private extension RealtimeVideoTrack {
 
         /// The camera position, if this is a camera track.
         var position: CameraPosition?
+
+        var cameraDevice: CameraDevice?
     }
 }

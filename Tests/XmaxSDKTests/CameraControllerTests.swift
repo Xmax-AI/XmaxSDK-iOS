@@ -15,6 +15,35 @@ import XCTest
 @testable import XmaxSDK
 
 final class CameraControllerTests: XCTestCase {
+    func testSelectedMicrophoneRoutesCaptureAndRestoresTheAppPreference() async throws {
+        let route = TestMicrophoneRoute()
+        let rtc = RtcManagingStub()
+        let controller = CameraController(
+            rtcManager: rtc,
+            permissionManager: PermissionManagingStub(),
+            mediaService: MediaService(),
+            captureManager: CameraCaptureManagingStub(),
+            microphoneRouting: route.routing
+        )
+        _ = try await controller.createLocalCameraStream(
+            videoFormat: RealtimeModel.x2_1.defaultCameraVideoFormat,
+            configuration: CameraInputConfiguration(
+                camera: nil, microphone: .device(id: "usb"), rotation: .rotation0, mirror: nil, warmupMs: 0
+            )
+        )
+        XCTAssertEqual(route.currentID, "built-in")
+        XCTAssertFalse(rtc.calls.contains(.startAudioCapture))
+
+        try controller.startMicrophoneCapture()
+        try await controller.waitForMicrophoneInput()
+        XCTAssertEqual(route.currentID, "usb")
+
+        try controller.stopMicrophoneCapture()
+        XCTAssertEqual(route.currentID, "built-in")
+        XCTAssertTrue(rtc.calls.contains(.stopAudioCapture))
+        await controller.stopLocalCameraStream()
+    }
+
     func testUpdatingFormatPreservesTrackAndAppliesCaptureFrameRate() async throws {
         let capture = CameraCaptureManagingStub()
         let controller = CameraController(
@@ -214,7 +243,7 @@ final class CameraControllerTests: XCTestCase {
             minimumBitrate: 1500, maximumBitrate: 3000, encoderPreference: .maintainFramerate
         ))
         XCTAssertEqual(capture.calls, [.start(try VideoFormat(width: 896, height: 672, pixelFormat: .nv12), 25, .front)])
-        XCTAssertEqual(rtc.calls, [.useExternalVideoSource, .configureLocalVideoMirror(.front)])
+        XCTAssertEqual(rtc.calls, [.useExternalVideoSource])
         await controller.stopLocalCameraStream()
     }
 
@@ -236,7 +265,7 @@ final class CameraControllerTests: XCTestCase {
         let track = try XCTUnwrap(stream.videoTrack)
         let hasBinding = await MainActor.run { VideoRenderRegistry.binding(for: track) != nil }
         XCTAssertTrue(hasBinding)
-        XCTAssertEqual(rtc.calls, [.useExternalVideoSource, .configureLocalVideoMirror(.front)])
+        XCTAssertEqual(rtc.calls, [.useExternalVideoSource])
         await controller.stopLocalCameraStream()
     }
 
@@ -285,7 +314,7 @@ final class CameraControllerTests: XCTestCase {
         XCTAssertTrue(original.videoTrack === switched.videoTrack)
         XCTAssertEqual(switched.videoTrack?.position, .back)
         XCTAssertEqual(capture.calls.last, .switchCamera(.back))
-        XCTAssertEqual(rtc.calls.last, .configureLocalVideoMirror(.back))
+        XCTAssertEqual(capture.options?.mirrored, false)
         await controller.stopLocalCameraStream()
     }
 
@@ -303,7 +332,7 @@ final class CameraControllerTests: XCTestCase {
             XCTAssertEqual((error as? XmaxError)?.code, .mediaError)
         }
         XCTAssertEqual(original.videoTrack?.position, .front)
-        XCTAssertEqual(rtc.calls.last, .configureLocalVideoMirror(.front))
+        XCTAssertEqual(capture.options?.mirrored, true)
         await controller.stopLocalCameraStream()
     }
 
@@ -387,6 +416,22 @@ final class CameraControllerTests: XCTestCase {
                 VideoFramePlane(data: Data(repeating: 16, count: 4), stride: 2),
                 VideoFramePlane(data: Data(repeating: 128, count: 2), stride: 2)
             ]
+        )
+    }
+}
+
+private final class TestMicrophoneRoute: @unchecked Sendable {
+    private let lock = NSLock()
+    private var selectedID: String? = "built-in"
+
+    var currentID: String? { lock.withLock { selectedID } }
+
+    var routing: MicrophoneInputRouting {
+        MicrophoneInputRouting(
+            availableIDs: { ["built-in", "usb"] },
+            preferredID: { self.currentID },
+            activeID: { self.currentID },
+            setPreferredID: { id in self.lock.withLock { self.selectedID = id } }
         )
     }
 }

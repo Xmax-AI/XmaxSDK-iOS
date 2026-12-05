@@ -2424,6 +2424,66 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         await manager.close()
     }
 
+    func testCameraDefaultsFallBackAndAnIdleRoomCanReplaceItsInput() async throws {
+        let back = CameraDevice(id: "back", name: "Back", position: .back, isExternal: false)
+        let external = CameraDevice(id: "usb", name: "USB", position: nil, isExternal: true)
+        let capture = CameraCaptureManagingStub(devices: [back, external])
+        let components = makeComponents(captureManager: capture, cameraMediaService: MediaService(model: .x2_1))
+        let manager: any XmaxRealtimeManaging = components.manager
+        let rtc = components.rtcManager
+        let first = try await manager.createLocalCameraStream()
+        XCTAssertEqual(first.videoTrack?.cameraDevice, back)
+        XCTAssertEqual(first.videoTrack?.videoFormat, RealtimeModel.x2_1.defaultCameraVideoFormat)
+        XCTAssertEqual(capture.options?.rotation, .rotation0)
+        XCTAssertEqual(capture.options?.mirrored, false)
+        _ = try await manager.connect(localStream: first)
+        let initialState = await manager.currentState
+
+        let replacement = try await manager.createLocalCameraStream(
+            videoFormat: .ratio16x9, camera: .device(id: external.id), microphone: .disabled,
+            rotation: .rotation90, mirror: true, warmupMs: 0
+        )
+        let stateAfterReplacement = await manager.currentState
+        let ownsFirst = await components.mediaController.owns(first)
+        XCTAssertEqual(stateAfterReplacement, initialState)
+        XCTAssertFalse(ownsFirst)
+        XCTAssertEqual(replacement.videoTrack?.cameraDevice, external)
+        XCTAssertEqual(replacement.videoTrack?.videoFormat, RealtimeVideoFormat(width: 1920, height: 1080, fps: 30))
+        XCTAssertEqual(capture.options?.rotation, .rotation90)
+        XCTAssertEqual(capture.options?.mirrored, true)
+        XCTAssertTrue(rtc.calls.contains(.unpublishLocalVideo))
+        XCTAssertFalse(rtc.calls.contains(.leaveRoom))
+        XCTAssertFalse(rtc.calls.contains(.destroy))
+
+        let startup = Task {
+            try await manager.startGeneration(localStream: replacement, context: RealtimeContext(prompt: "test"))
+        }
+        await waitForEvent("start", rtcManager: rtc)
+        rtc.emitRemoteVideoAvailable(stream: RemoteStream(roomID: "room-id", userID: "bot-user"))
+        await waitForRemoteFrameListener(rtcManager: rtc)
+        try rtc.emitRemoteVideoFrame()
+        _ = try await startup.value
+        let generating = await manager.currentState
+        XCTAssertEqual(generating.sessionID, initialState.sessionID)
+        XCTAssertEqual(rtc.calls.filter { $0 == .publishLocalVideo }.count, 2)
+        let start = try XCTUnwrap(decodedEvents(rtc).last { $0["event"] as? String == "start" })
+        let params = try XCTUnwrap(start["params"] as? [String: Any])
+        XCTAssertEqual(params["size"] as? [Int], [1920, 1080])
+        await manager.close()
+    }
+
+    func testCameraWarmupDelaysPublicationFromConnectionSetup() async throws {
+        let components = makeComponents()
+        let manager: any XmaxRealtimeManaging = components.manager
+        let local = try await manager.createLocalCameraStream(warmupMs: 120)
+        let start = ProcessInfo.processInfo.systemUptime
+        _ = try await manager.connect(localStream: local)
+
+        XCTAssertGreaterThanOrEqual(ProcessInfo.processInfo.systemUptime - start, 0.11)
+        XCTAssertTrue(components.rtcManager.calls.contains(.publishLocalVideo))
+        await manager.close()
+    }
+
     func testCameraPresetCreationUsesAllSupportedModelFormats() async throws {
         for model in RealtimeModel.allCases {
             for format in model.supportedVideoFormats {

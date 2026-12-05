@@ -9,39 +9,22 @@
 //  Copyright (c) 2026 XMAX.AI PTE. LTD.
 //
 
-import Foundation
 import XCTest
 @testable import XmaxSDK
 
 final class PermissionManagerTests: XCTestCase {
-    func testAuthorizedPermissionReturnsWithoutRequestingAccess() async throws {
-        let recorder = PermissionRequestRecorder(result: true)
+    func testAuthorizedPermissionPassesValidation() async throws {
         let manager = PermissionManager(authorizationClient: .init(
-            authorizationStatus: { _ in .authorized },
-            requestAccess: recorder.requestAccess
+            authorizationStatus: { _ in .authorized }
         ))
 
         try await manager.ensureCameraPermission()
-
-        XCTAssertEqual(recorder.permissions, [])
-    }
-
-    func testNotDeterminedPermissionRequestsAndAcceptsGrant() async throws {
-        let recorder = PermissionRequestRecorder(result: true)
-        let manager = PermissionManager(authorizationClient: .init(
-            authorizationStatus: { _ in .notDetermined },
-            requestAccess: recorder.requestAccess
-        ))
-
         try await manager.ensureMicrophonePermission()
-
-        XCTAssertEqual(recorder.permissions, [.microphone])
     }
 
     func testDeniedCameraPermissionMapsToCameraError() async {
         let manager = PermissionManager(authorizationClient: .init(
-            authorizationStatus: { _ in .denied },
-            requestAccess: { _ in true }
+            authorizationStatus: { _ in .denied }
         ))
 
         do {
@@ -60,8 +43,7 @@ final class PermissionManagerTests: XCTestCase {
 
     func testRestrictedMicrophonePermissionMapsToMicrophoneError() async {
         let manager = PermissionManager(authorizationClient: .init(
-            authorizationStatus: { _ in .restricted },
-            requestAccess: { _ in true }
+            authorizationStatus: { _ in .restricted }
         ))
 
         do {
@@ -78,42 +60,16 @@ final class PermissionManagerTests: XCTestCase {
         }
     }
 
-    func testRejectedPermissionRequestMapsToPermissionError() async {
-        let recorder = PermissionRequestRecorder(result: false)
+    func testCameraPermissionMustBeGrantedBeforeCreation() async {
         let manager = PermissionManager(authorizationClient: .init(
-            authorizationStatus: { _ in .notDetermined },
-            requestAccess: recorder.requestAccess
+            authorizationStatus: { _ in .notDetermined }
         ))
 
         do {
             try await manager.ensureCameraPermission()
-            XCTFail("Expected permission request to be rejected")
+            XCTFail("Expected missing camera authorization to be rejected")
         } catch {
             XCTAssertEqual((error as? XmaxError)?.code, .cameraPermissionDenied)
-            XCTAssertEqual(recorder.permissions, [.camera])
         }
-    }
-}
-
-private final class PermissionRequestRecorder: @unchecked Sendable {
-    private let lock = NSLock()
-    private let result: Bool
-    private var requestedPermissions: [MediaPermission] = []
-
-    init(result: Bool) {
-        self.result = result
-    }
-
-    var permissions: [MediaPermission] {
-        lock.lock()
-        defer { lock.unlock() }
-        return requestedPermissions
-    }
-
-    func requestAccess(_ permission: MediaPermission) async throws -> Bool {
-        lock.withLock {
-            requestedPermissions.append(permission)
-        }
-        return result
     }
 }

@@ -48,12 +48,18 @@ enum CameraOrientation: Sendable {
 /// An interface for camera capture and raw video frames.
 protocol CameraCaptureManaging: Sendable {
 
+    /// Resolves the requested camera, preferring a front-facing camera for automatic selection.
+    func resolveCamera(_ selection: RealtimeCamera?, frameRate: Int) throws -> CameraDevice
+
     /// Starts capture with upright NV12 frames at the requested dimensions.
     ///
     /// - Parameters:
     ///   - videoFormat: The output pixel format and dimensions.
     ///   - frameRate: The capture frame rate.
-    ///   - position: The camera position.
+    ///   - camera: The resolved camera device.
+    ///   - orientation: The initial interface orientation.
+    ///   - rotation: The clockwise correction relative to that orientation.
+    ///   - mirrored: Whether to mirror the final video pixels horizontally.
     ///   - frameListener: The frame handler, called on the capture queue.
     ///   - errorListener: The capture failure handler.
     ///
@@ -61,18 +67,24 @@ protocol CameraCaptureManaging: Sendable {
     func start(
         videoFormat: VideoFormat,
         frameRate: Int,
-        position: CameraPosition,
+        camera: CameraDevice,
+        orientation: CameraOrientation,
+        rotation: RealtimeCameraRotation,
+        mirrored: Bool,
         frameListener: @escaping @Sendable (VideoFrame) throws -> Void,
         errorListener: @escaping XmaxErrorListener
     ) async throws
 
     /// Switches cameras while retaining output dimensions and frame rate.
     ///
-    /// - Parameter position: The requested camera position.
+    /// - Parameters:
+    ///   - camera: The resolved camera device.
+    ///   - mirrored: Whether to mirror the final video pixels horizontally.
     ///
     /// - Throws: An error if the camera is unavailable or switching fails.
     func switchCamera(
-        to position: CameraPosition
+        to camera: CameraDevice,
+        mirrored: Bool
     ) async throws
 
     /// Updates output dimensions and capture frame rate while retaining the camera and listeners.

@@ -34,8 +34,8 @@ final class AgoraRtcPlatform: RtcPlatform, @unchecked Sendable {
     /// The most recently applied encoder configuration.
     private var videoConfiguration: VideoEncodingConfiguration?
 
-    /// The local encoder mirror mode.
-    private var videoMirrorMode = AgoraVideoMirrorMode.disabled
+    /// Whether the external camera or media input is configured for this engine.
+    private var usesExternalVideo = false
 
     /// The external audio track identifier.
     private(set) var audioTrackID: Int?
@@ -106,26 +106,10 @@ final class AgoraRtcPlatform: RtcPlatform, @unchecked Sendable {
     func useExternalVideoSource() throws {
         try lock.withLock {
             videoFrameCache.removeAll()
-            engine.setExternalVideoSource(
-                true,
-                useTexture: false,
-                sourceType: .videoFrame
-            )
-            videoMirrorMode = .disabled
-            try reapplyVideoConfiguration()
-        }
-    }
-
-    /// Updates uplink video mirroring.
-    ///
-    /// - Parameter position: The current camera position.
-    ///
-    /// - Throws: An error if encoder mirroring cannot be configured.
-    func configureLocalVideoMirror(
-        for position: CameraPosition
-    ) throws {
-        try lock.withLock {
-            videoMirrorMode = position == .front ? .enabled : .disabled
+            if !usesExternalVideo {
+                engine.setExternalVideoSource(true, useTexture: false, sourceType: .videoFrame)
+                usesExternalVideo = true
+            }
             try reapplyVideoConfiguration()
         }
     }
@@ -316,7 +300,7 @@ final class AgoraRtcPlatform: RtcPlatform, @unchecked Sendable {
         _ configuration: VideoEncodingConfiguration
     ) throws {
         let rtcConfiguration = RtcVideoConverter.makeEncoderConfiguration(configuration)
-        rtcConfiguration.mirrorMode = videoMirrorMode
+        rtcConfiguration.mirrorMode = .disabled
         let result: Int32
         if let room, room.isJoined, !room.isClosed {
             result = engine.setVideoEncoderConfigurationEx(

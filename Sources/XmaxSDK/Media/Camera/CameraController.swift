@@ -10,6 +10,7 @@
 
 import CoreGraphics
 import Foundation
+import UIKit
 
 /// Coordinates camera capture, external uplink frames, and local preview.
 final class CameraController: CameraControlling, @unchecked Sendable {
@@ -25,6 +26,7 @@ final class CameraController: CameraControlling, @unchecked Sendable {
 
     /// The camera capture manager.
     private let captureManager: any CameraCaptureManaging
+    private let microphoneRouting: MicrophoneInputRouting
 
     /// The model media sizing service.
     private let mediaService: any MediaServicing
@@ -53,8 +55,10 @@ final class CameraController: CameraControlling, @unchecked Sendable {
     /// Whether a preview view is attached.
     private var isPreviewAttached = false
 
-    /// Whether this camera input requests microphone access.
-    private var storedUseMicrophone = false
+    private var microphone: RealtimeMicrophone = .disabled
+    private var microphoneRoute: (deviceID: String, previousID: String?)?
+    private var mirror: Bool?
+    private var storedWarmupMs: Int64 = 0
 
     /// Whether RTC microphone capture is active.
     private var isMicrophoneCapturing = false
@@ -95,6 +99,7 @@ final class CameraController: CameraControlling, @unchecked Sendable {
         permissionManager: any PermissionManaging,
         mediaService: any MediaServicing,
         captureManager: any CameraCaptureManaging,
+        microphoneRouting: MicrophoneInputRouting = .live,
         videoFrameListener: @escaping MediaVideoFrameListener = { _ in
         },
         errorListener: @escaping XmaxErrorListener = { _ in
@@ -104,6 +109,7 @@ final class CameraController: CameraControlling, @unchecked Sendable {
         self.permissionManager = permissionManager
         self.mediaService = mediaService
         self.captureManager = captureManager
+        self.microphoneRouting = microphoneRouting
         self.videoFrameListener = videoFrameListener
         self.errorListener = errorListener
     }
@@ -118,8 +124,12 @@ final class CameraController: CameraControlling, @unchecked Sendable {
     /// Whether the camera stream uses microphone input.
     var useMicrophone: Bool {
         stateLock.withLock {
-            activeTrack != nil && storedUseMicrophone
+            activeTrack != nil && microphone != .disabled
         }
+    }
+
+    var warmupMs: Int64 {
+        stateLock.withLock { storedWarmupMs }
     }
 
     /// Sets a one-shot readiness handler requiring a valid frame and an attached preview.
@@ -142,8 +152,7 @@ final class CameraController: CameraControlling, @unchecked Sendable {
     /// - Parameters:
     ///   - videoFormat: The requested dimensions, frame rate, and encoding settings, subject to
     ///     model rules.
-    ///   - position: The initial camera position.
-    ///   - useMicrophone: Whether to request microphone access and capture audio while connected.
+    ///   - configuration: The camera and microphone selection and capture settings.
     ///
     /// - Returns: The local camera media stream.
     ///
@@ -151,8 +160,7 @@ final class CameraController: CameraControlling, @unchecked Sendable {
     ///   or capture fails.
     func createLocalCameraStream(
         videoFormat: RealtimeVideoFormat,
-        position: CameraPosition,
-        useMicrophone: Bool = false
+        configuration: CameraInputConfiguration
     ) async throws -> RealtimeMediaStream {
         guard currentTrack == nil else {
             throw XmaxError(
@@ -161,30 +169,36 @@ final class CameraController: CameraControlling, @unchecked Sendable {
             )
         }
 
+        guard configuration.warmupMs >= 0 else {
+            throw XmaxError(code: .invalidConfiguration, message: "Camera warmup must be nonnegative")
+        }
         let resolvedFormat = try resolveVideoFormat(videoFormat)
+        try await permissionManager.ensureCameraPermission()
+        if configuration.microphone != .disabled {
+            try await permissionManager.ensureMicrophonePermission()
+        }
+        if case .device(let id) = configuration.microphone, !microphoneRouting.availableIDs().contains(id) {
+            throw XmaxError(code: .invalidConfiguration, message: "The selected microphone is unavailable")
+        }
+        let camera = try captureManager.resolveCamera(configuration.camera, frameRate: resolvedFormat.fps)
         let track = RealtimeVideoTrack(
             id: Self.localVideoTrackID,
             videoFormat: resolvedFormat,
-            position: position
+            cameraDevice: camera
         )
 
         do {
-            try await permissionManager.ensureCameraPermission()
-            if useMicrophone {
-                try await permissionManager.ensureMicrophonePermission()
-            }
-
             try Task.checkCancellation()
             try rtcManager.useExternalVideoSource()
-            try rtcManager.configureLocalVideoMirror(for: position)
-            let preview = await makePreview(
-                for: track,
-                position: position
-            )
+            let (preview, orientation) = await MainActor.run {
+                (makePreview(for: track), Self.currentInterfaceOrientation())
+            }
             stateLock.withLock {
                 activeTrack = track
                 self.preview = preview
-                storedUseMicrophone = useMicrophone
+                microphone = configuration.microphone
+                mirror = configuration.mirror
+                storedWarmupMs = configuration.warmupMs
                 hasCapturedFrame = false
                 isPreviewAttached = false
             }
@@ -196,7 +210,10 @@ final class CameraController: CameraControlling, @unchecked Sendable {
                     pixelFormat: .nv12
                 ),
                 frameRate: resolvedFormat.fps,
-                position: position,
+                camera: camera,
+                orientation: orientation,
+                rotation: configuration.rotation,
+                mirrored: configuration.mirror ?? (camera.position == .front),
                 frameListener: { [weak self] frame in
                     try self?.handleFrame(
                         frame,
@@ -223,18 +240,51 @@ final class CameraController: CameraControlling, @unchecked Sendable {
         }
     }
 
+    func createLocalCameraStream(
+        videoFormat: RealtimeVideoFormat,
+        position: CameraPosition,
+        useMicrophone: Bool = false
+    ) async throws -> RealtimeMediaStream {
+        try await createLocalCameraStream(
+            videoFormat: videoFormat,
+            configuration: CameraInputConfiguration(
+                camera: .position(position), microphone: useMicrophone ? .systemDefault : .disabled,
+                rotation: .rotation0, mirror: nil, warmupMs: 0
+            )
+        )
+    }
+
     /// Starts configured microphone capture without local audio playback.
     ///
     /// - Throws: An error if RTC audio configuration or microphone capture fails.
     func startMicrophoneCapture() throws {
         try stateLock.withLock {
-            guard activeTrack != nil, storedUseMicrophone, !isMicrophoneCapturing else {
+            guard activeTrack != nil, microphone != .disabled, !isMicrophoneCapturing else {
                 return
             }
             // Retain stop eligibility on startup failure so cleanup can release a partially started device.
+            if case .device(let id) = microphone {
+                microphoneRoute = (id, microphoneRouting.preferredID())
+            }
             isMicrophoneCapturing = true
             try rtcManager.startAudioCapture()
+            if let microphoneRoute {
+                try microphoneRouting.setPreferredID(microphoneRoute.deviceID)
+            }
         }
+    }
+
+    func waitForMicrophoneInput() async throws {
+        guard let deviceID = stateLock.withLock({ microphoneRoute?.deviceID }) else { return }
+        if microphoneRouting.preferredID() != deviceID {
+            try microphoneRouting.setPreferredID(deviceID)
+        }
+        for _ in 0..<50 {
+            try Task.checkCancellation()
+            if microphoneRouting.activeID() == deviceID { return }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        throw XmaxError(code: .mediaError, message: "The selected microphone did not become active")
     }
 
     /// Stops microphone capture while retaining its configuration.
@@ -242,11 +292,20 @@ final class CameraController: CameraControlling, @unchecked Sendable {
     /// - Throws: An error if RTC microphone capture cannot stop.
     func stopMicrophoneCapture() throws {
         try stateLock.withLock {
-            guard isMicrophoneCapturing else {
-                return
+            let restoreRoute = Result {
+                if let route = microphoneRoute, microphoneRouting.preferredID() == route.deviceID {
+                    let previous = route.previousID.flatMap { id in
+                        microphoneRouting.availableIDs().contains(id) ? id : nil
+                    }
+                    try microphoneRouting.setPreferredID(previous)
+                }
+                microphoneRoute = nil
             }
-            try rtcManager.stopAudioCapture()
-            isMicrophoneCapturing = false
+            if isMicrophoneCapturing {
+                try rtcManager.stopAudioCapture()
+                isMicrophoneCapturing = false
+            }
+            try restoreRoute.get()
         }
     }
 
@@ -268,7 +327,10 @@ final class CameraController: CameraControlling, @unchecked Sendable {
             activeTrack = nil
             preview = nil
             previewReadyHandler = nil
-            storedUseMicrophone = false
+            microphone = .disabled
+            microphoneRoute = nil
+            mirror = nil
+            storedWarmupMs = 0
             isMicrophoneCapturing = false
             hasCapturedFrame = false
             isPreviewAttached = false
@@ -293,7 +355,7 @@ final class CameraController: CameraControlling, @unchecked Sendable {
     ///
     /// - Throws: An error if capture is inactive or camera switching or mirroring fails.
     func switchCamera() async throws -> RealtimeMediaStream {
-        guard let track = currentTrack, let position = track.position else {
+        guard let track = currentTrack, let position = track.position, let format = track.videoFormat else {
             throw XmaxError(
                 code: .rtcError,
                 message: "Local camera preview is not started"
@@ -301,22 +363,10 @@ final class CameraController: CameraControlling, @unchecked Sendable {
         }
 
         let nextPosition: CameraPosition = position == .front ? .back : .front
-        try await captureManager.switchCamera(to: nextPosition)
-
-        do {
-            try rtcManager.configureLocalVideoMirror(for: nextPosition)
-        } catch {
-            try? await captureManager.switchCamera(to: position)
-            try? rtcManager.configureLocalVideoMirror(for: position)
-            throw error
-        }
-
-        track.updatePosition(nextPosition)
-        let preview = stateLock.withLock {
-            self.preview
-        }
-
-        await preview?.presenter.setMirrored(nextPosition == .front)
+        let camera = try captureManager.resolveCamera(.position(nextPosition), frameRate: format.fps)
+        let mirrored = stateLock.withLock { mirror ?? (camera.position == .front) }
+        try await captureManager.switchCamera(to: camera, mirrored: mirrored)
+        track.updateCameraDevice(camera)
         return RealtimeMediaStream(
             id: StreamID.local.rawValue,
             videoTrack: track
@@ -457,16 +507,13 @@ private extension CameraController {
     ///
     /// - Parameters:
     ///   - track: The local camera track.
-    ///   - position: The camera position determining preview mirroring.
     ///
     /// - Returns: The resources for subsequent preview delivery and cleanup.
     @MainActor
     func makePreview(
-        for track: RealtimeVideoTrack,
-        position: CameraPosition
+        for track: RealtimeVideoTrack
     ) -> Preview {
         let presenter = DecodedVideoPreviewPresenter()
-        presenter.setMirrored(position == .front)
         let preview = Preview(
             presenter: presenter,
             dispatcher: DecodedVideoPreviewDispatcher(presenter: presenter)
@@ -504,6 +551,18 @@ private extension CameraController {
             )
         )
         return preview
+    }
+
+    @MainActor
+    static func currentInterfaceOrientation() -> CameraOrientation {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive }
+        return switch scene?.interfaceOrientation {
+        case .portraitUpsideDown: .portraitUpsideDown
+        case .landscapeLeft: .landscapeLeft
+        case .landscapeRight: .landscapeRight
+        default: .portrait
+        }
     }
 
     /// Delivers a current camera frame to preview and the media listener.

@@ -19,24 +19,81 @@ public extension XmaxRealtimeManaging {
     /// Default registration behavior for custom manager implementations.
     func setLocalMediaFrameListener(_ listener: RealtimeMediaFrameListener?) async {}
 
-    /// Creates a camera stream using the model's dimensions for a framing ratio and its default frame rate.
-    /// - Parameters:
-    ///   - videoFormat: The requested camera framing ratio.
-    ///   - position: The initial camera position. The default is the front camera.
-    ///   - useMicrophone: Whether to capture microphone audio while connected.
-    /// - Returns: A media stream containing the local camera track.
-    /// - Throws: An error if the ratio is unsupported, permission is denied, or capture cannot start.
+    /// Creates a camera stream, using the selected model's default format when omitted.
+    func createLocalCameraStream(
+        videoFormat: RealtimeVideoFormat? = nil,
+        camera: RealtimeCamera? = nil,
+        microphone: RealtimeMicrophone = .disabled,
+        rotation: RealtimeCameraRotation = .rotation0,
+        mirror: Bool? = nil,
+        warmupMs: Int64 = 0
+    ) async throws -> RealtimeMediaStream {
+        let format = videoFormat ?? options.model.defaultCameraVideoFormat
+        return try await createLocalCameraStream(
+            videoFormat: format, camera: camera, microphone: microphone,
+            rotation: rotation, mirror: mirror, warmupMs: warmupMs
+        )
+    }
+
+    /// Creates a camera stream using the selected model's dimensions for the requested ratio.
     func createLocalCameraStream(
         videoFormat ratio: RealtimeCameraRatio,
-        position: CameraPosition = .front,
-        useMicrophone: Bool = false
+        camera: RealtimeCamera? = nil,
+        microphone: RealtimeMicrophone = .disabled,
+        rotation: RealtimeCameraRotation = .rotation0,
+        mirror: Bool? = nil,
+        warmupMs: Int64 = 0
     ) async throws -> RealtimeMediaStream {
         let preset = try options.model.resolveCameraPreset(ratio)
         return try await createLocalCameraStream(
-            preset: preset,
-            position: position,
-            useMicrophone: useMicrophone
+            videoFormat: options.model.videoFormat(for: preset), camera: camera, microphone: microphone,
+            rotation: rotation, mirror: mirror, warmupMs: warmupMs
         )
+    }
+
+    /// Adapts basic capture options for custom managers implementing the position-based overload.
+    func createLocalCameraStream(
+        videoFormat: RealtimeVideoFormat,
+        camera: RealtimeCamera?,
+        microphone: RealtimeMicrophone,
+        rotation: RealtimeCameraRotation,
+        mirror: Bool?,
+        warmupMs: Int64
+    ) async throws -> RealtimeMediaStream {
+        let position: CameraPosition
+        switch camera {
+        case .position(let value): position = value
+        case nil: position = .front
+        case .device:
+            throw XmaxError(code: .invalidConfiguration, message: "This realtime manager cannot select a camera by ID")
+        }
+        guard rotation == .rotation0, mirror == nil, warmupMs == 0,
+            microphone == .disabled || microphone == .systemDefault
+        else {
+            throw XmaxError(code: .invalidConfiguration, message: "This realtime manager does not support the requested camera options")
+        }
+        return try await createLocalCameraStream(
+            videoFormat: videoFormat, position: position, useMicrophone: microphone == .systemDefault
+        )
+    }
+
+    /// Creates a camera stream by ratio and position.
+    func createLocalCameraStream(
+        videoFormat ratio: RealtimeCameraRatio,
+        position: CameraPosition,
+        useMicrophone: Bool = false
+    ) async throws -> RealtimeMediaStream {
+        try await createLocalCameraStream(
+            videoFormat: ratio, camera: .position(position), microphone: useMicrophone ? .systemDefault : .disabled
+        )
+    }
+
+    /// Creates a front camera stream by ratio with an explicit microphone setting.
+    func createLocalCameraStream(
+        videoFormat ratio: RealtimeCameraRatio,
+        useMicrophone: Bool
+    ) async throws -> RealtimeMediaStream {
+        try await createLocalCameraStream(videoFormat: ratio, position: .front, useMicrophone: useMicrophone)
     }
 
     /// Updates a ready, disconnected camera's framing ratio while preserving the track, frame rate,
@@ -87,7 +144,7 @@ public extension XmaxRealtimeManaging {
     /// Creates a camera stream using the model's default video format.
     ///
     /// - Parameters:
-    ///   - position: The camera position. The default is the front camera.
+    ///   - position: The camera position.
     ///   - useMicrophone: Whether to capture microphone audio while connected. The default is
     ///     `false`.
     ///
@@ -96,7 +153,7 @@ public extension XmaxRealtimeManaging {
     /// - Throws: An error if configuration is invalid, a required permission is denied, an
     ///   operation conflicts, or capture cannot start.
     func createLocalCameraStream(
-        position: CameraPosition = .front,
+        position: CameraPosition,
         useMicrophone: Bool = false
     ) async throws -> RealtimeMediaStream {
         try await createLocalCameraStream(
@@ -110,19 +167,18 @@ public extension XmaxRealtimeManaging {
     ///
     /// - Parameters:
     ///   - videoFormat: The camera capture and encoding format.
-    ///   - useMicrophone: Whether to capture microphone audio while connected. The default is
-    ///     `false`.
+    ///   - useMicrophone: Whether to capture microphone audio while connected.
     ///
     /// - Returns: A media stream containing the local camera video track.
     ///
     /// - Throws: An error if configuration is invalid, a required permission is denied, an
     ///   operation conflicts, or capture cannot start.
     func createLocalCameraStream(
-        videoFormat: RealtimeVideoFormat,
-        useMicrophone: Bool = false
+        videoFormat: RealtimeVideoFormat? = nil,
+        useMicrophone: Bool
     ) async throws -> RealtimeMediaStream {
         try await createLocalCameraStream(
-            videoFormat: videoFormat,
+            videoFormat: videoFormat ?? options.model.defaultCameraVideoFormat,
             position: .front,
             useMicrophone: useMicrophone
         )

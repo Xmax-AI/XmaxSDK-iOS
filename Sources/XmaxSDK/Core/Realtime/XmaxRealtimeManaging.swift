@@ -241,6 +241,28 @@ public protocol XmaxRealtimeManaging: Sendable {
         useMicrophone: Bool
     ) async throws -> RealtimeMediaStream
 
+    /// Creates a local camera stream and waits for its first captured frame.
+    /// Request camera and any required microphone permissions before calling. Attach the returned
+    /// track to a preview view to reach `ready`. A connected room without a generation task can
+    /// replace its local input and publish it through `startGeneration(localStream:)`.
+    /// - Parameters:
+    ///   - videoFormat: The model-supported format with a frame rate in `1...30` fps.
+    ///   - camera: A position or device ID. `nil` prefers the front camera and falls back to another compatible device.
+    ///   - microphone: The audio input to use when connected. Defaults to `disabled`.
+    ///   - rotation: The clockwise correction from automatic orientation. Defaults to `rotation0`.
+    ///   - mirror: The horizontal mirror override. `nil` mirrors front-facing cameras.
+    ///   - warmupMs: Nonnegative publication warmup in milliseconds, starting at connection setup. Defaults to zero.
+    /// - Returns: A local media stream containing the selected camera's video track.
+    /// - Throws: An error if the options, permissions, device selection, or capture is invalid.
+    func createLocalCameraStream(
+        videoFormat: RealtimeVideoFormat,
+        camera: RealtimeCamera?,
+        microphone: RealtimeMicrophone,
+        rotation: RealtimeCameraRotation,
+        mirror: Bool?,
+        warmupMs: Int64
+    ) async throws -> RealtimeMediaStream
+
     /// Stops the local camera stream and updates media readiness.
     ///
     /// - Throws: An error if realtime is still connected, another operation conflicts, or the

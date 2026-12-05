@@ -41,8 +41,7 @@ final class MediaControllerTests: XCTestCase {
             rtcManager.calls,
             [
                 .initialize,
-                .useExternalVideoSource,
-                .configureLocalVideoMirror(.front)
+                .useExternalVideoSource
             ]
         )
     }

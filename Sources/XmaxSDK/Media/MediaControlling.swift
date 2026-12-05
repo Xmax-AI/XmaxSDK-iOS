@@ -51,8 +51,8 @@ protocol MediaControlling: Actor, InteractionControlling {
     ///
     /// - Parameters:
     ///   - videoFormat: The requested camera video format.
-    ///   - position: The initial camera position.
-    ///   - useMicrophone: Whether to request microphone access and capture audio while connected.
+    ///   - configuration: The camera and microphone selection and capture settings.
+    ///   - replacingExistingSource: Whether to replace the input while retaining the RTC room.
     ///
     /// - Returns: The local camera media stream.
     ///
@@ -60,14 +60,19 @@ protocol MediaControlling: Actor, InteractionControlling {
     ///   existing active media source also prevents creation.
     func createLocalCameraStream(
         videoFormat: RealtimeVideoFormat,
-        position: CameraPosition,
-        useMicrophone: Bool
+        configuration: CameraInputConfiguration,
+        replacingExistingSource: Bool
     ) async throws -> RealtimeMediaStream
+
+    var cameraWarmupMs: Int64 { get async }
 
     /// Starts microphone capture for a configured camera source.
     ///
     /// - Throws: An error if the operation is cancelled or RTC audio capture cannot start.
     func startMicrophoneCapture() throws
+
+    /// Waits for an explicitly selected microphone to become the active input.
+    func waitForMicrophoneInput() async throws
 
     /// Stops microphone capture while retaining camera preview and configuration.
     ///

@@ -177,6 +177,54 @@ enum VideoFrameConverter {
         )
     }
 
+    /// Reflects the final camera image horizontally, keeping each NV12 chroma pair together.
+    static func mirrorNV12(_ frame: VideoFrame) throws -> VideoFrame {
+        let width = frame.format.width
+        let height = frame.format.height
+        guard frame.format.pixelFormat == .nv12, frame.planes.count == 2 else {
+            throw mediaError("Camera mirroring requires two NV12 planes")
+        }
+        let lumaLength = width * height
+        var mirrored = Data(count: lumaLength + lumaLength / 2)
+        try mirrored.withUnsafeMutableBytes { output in
+            guard let target = output.baseAddress else { throw mediaError("Failed to allocate mirrored pixels") }
+            for (index, plane) in frame.planes.enumerated() {
+                let isLuma = index == 0
+                let rows = isLuma ? height : height / 2
+                let columns = isLuma ? width : width / 2
+                guard plane.stride >= width, rows > 0, plane.byteLength >= width,
+                    rows - 1 <= (plane.byteLength - width) / plane.stride
+                else {
+                    throw mediaError("Camera mirroring received an invalid NV12 plane")
+                }
+                try plane.data.withUnsafeBytes { bytes in
+                    guard let source = bytes.baseAddress else { throw mediaError("Camera frame has no pixels") }
+                    var input = vImage_Buffer(
+                        data: UnsafeMutableRawPointer(mutating: source.advanced(by: plane.byteOffset)),
+                        height: vImagePixelCount(rows), width: vImagePixelCount(columns), rowBytes: plane.stride
+                    )
+                    var output = vImage_Buffer(
+                        data: target.advanced(by: isLuma ? 0 : lumaLength),
+                        height: vImagePixelCount(rows), width: vImagePixelCount(columns), rowBytes: width
+                    )
+                    let flags = vImage_Flags(kvImageNoFlags)
+                    let status = isLuma
+                        ? vImageHorizontalReflect_Planar8(&input, &output, flags)
+                        : vImageHorizontalReflect_Planar16U(&input, &output, flags)
+                    guard status == kvImageNoError else { throw mediaError("Failed to mirror camera pixels") }
+                }
+            }
+        }
+        return try VideoFrame(
+            format: frame.format, timestampUs: frame.timestampUs,
+            planes: [
+                VideoFramePlane(data: mirrored, stride: width, byteLength: lumaLength),
+                VideoFramePlane(data: mirrored, stride: width, byteOffset: lumaLength)
+            ],
+            rotation: frame.rotation
+        )
+    }
+
     /// Creates a cropped and scaled frame from BGRA pixels.
     ///
     /// - Parameters:

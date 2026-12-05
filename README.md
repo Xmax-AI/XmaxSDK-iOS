@@ -247,9 +247,9 @@ Add a camera usage description to your application's `Info.plist`:
 <string>This app uses the camera for real-time video input.</string>
 ```
 
-Customize this message to match your application's user experience. XmaxSDK
-automatically prompts for camera access when creating the video stream and throws
-an `XmaxError` if permission is denied or unavailable.
+Customize this message to match your application's user experience. Request camera
+access in your app before creating a camera stream. XmaxSDK throws an `XmaxError`
+if camera permission is unavailable.
 
 <br>
 
@@ -259,6 +259,7 @@ The following UIKit snippet creates a camera stream, starts real-time generation
 and binds the output to a video view. Run this within a `@MainActor` async context.
 
 ```swift
+import AVFoundation
 import UIKit
 import XmaxSDK
 
@@ -270,9 +271,8 @@ let realtime = client.createRealtimeManager(
     options: RealtimeConfiguration(model: .x2_1)
 )
 
-let localStream = try await realtime.createLocalCameraStream(
-    position: .front
-)
+guard await AVCaptureDevice.requestAccess(for: .video) else { return }
+let localStream = try await realtime.createLocalCameraStream(camera: .position(.front))
 
 let videoView = XmaxRealtimeDualVideoView(
     localTrack: localStream.videoTrack,

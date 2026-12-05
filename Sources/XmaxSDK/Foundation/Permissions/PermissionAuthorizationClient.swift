@@ -36,7 +36,7 @@ enum MediaAuthorizationStatus: Sendable {
     case authorized
 }
 
-/// An interface for querying and requesting media permissions.
+/// An interface for querying media permissions.
 struct PermissionAuthorizationClient: Sendable {
 
     /// Returns the current media authorization status.
@@ -44,12 +44,6 @@ struct PermissionAuthorizationClient: Sendable {
         @Sendable (
             _ permission: MediaPermission
         ) -> MediaAuthorizationStatus
-
-    /// Requests media access and returns whether it was granted.
-    let requestAccess:
-        @Sendable (
-            _ permission: MediaPermission
-        ) async throws -> Bool
 
     /// An AVFoundation media permission client.
     static let live = PermissionAuthorizationClient(
@@ -70,9 +64,6 @@ struct PermissionAuthorizationClient: Sendable {
             @unknown default:
                 return .denied
             }
-        },
-        requestAccess: { permission in
-            await AVCaptureDevice.requestAccess(for: permission.mediaType)
         }
     )
 }

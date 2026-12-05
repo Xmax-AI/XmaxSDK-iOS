@@ -64,15 +64,6 @@ protocol RtcManaging: Sendable {
     /// - Throws: An error if the audio track cannot be released.
     func stopExternalAudioSource() throws
 
-    /// Updates uplink video mirroring.
-    ///
-    /// - Parameter position: The current camera position.
-    ///
-    /// - Throws: An error if encoder mirroring cannot be configured.
-    func configureLocalVideoMirror(
-        for position: CameraPosition
-    ) throws
-
     /// Whether the current engine can tag and recognize generation frames.
     var supportsGenerationFrameMetadata: Bool { get }
 

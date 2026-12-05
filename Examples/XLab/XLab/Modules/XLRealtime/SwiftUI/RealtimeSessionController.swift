@@ -126,10 +126,11 @@ final class RealtimeSessionController: ObservableObject {
             }
             await statistics.observe(realtimeManager)
             do {
+                try await RealtimeCapturePermissions.requestCameraAndMicrophone()
                 let stream = try await realtimeManager.createLocalCameraStream(
                     videoFormat: RealtimePreferences.cameraVideoFormat,
-                    position: .front,
-                    useMicrophone: true
+                    camera: .position(.front),
+                    microphone: .systemDefault
                 )
                 guard hasStarted, !Task.isCancelled else { return }
                 localMediaStream = stream

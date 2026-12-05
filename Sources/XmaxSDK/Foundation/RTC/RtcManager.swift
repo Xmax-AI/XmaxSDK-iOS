@@ -176,19 +176,6 @@ final class RtcManager: RtcManaging, @unchecked Sendable {
         }
     }
 
-    /// Updates uplink video mirroring.
-    ///
-    /// - Parameter position: The current camera position.
-    ///
-    /// - Throws: An error if encoder mirroring cannot be configured.
-    func configureLocalVideoMirror(
-        for position: CameraPosition
-    ) throws {
-        try withOptionalEngine {
-            try $0.configureLocalVideoMirror(for: position)
-        }
-    }
-
     /// Switches to microphone input and starts capture.
     ///
     /// - Throws: An error if source switching or capture fails.

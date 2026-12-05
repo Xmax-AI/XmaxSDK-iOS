@@ -151,6 +151,8 @@ actor XmaxRealtimeConnectionManager {
     ///   - targetSize: The server's target output dimensions, or `nil` to use the resolved media
     ///     dimensions.
     ///   - includeLocalAudio: Whether to publish local audio.
+    ///   - cameraWarmupMs: The minimum time from session setup to camera publication, in milliseconds.
+    ///   - prepareForPublication: Verifies local input before publication.
     ///   - isCurrent: A closure that indicates whether this connection operation is still current.
     ///   - onHeartbeatFailure: The handler for heartbeat errors from this session.
     ///
@@ -163,6 +165,8 @@ actor XmaxRealtimeConnectionManager {
         videoFormat: RealtimeVideoFormat,
         targetSize: CGSize? = nil,
         includeLocalAudio: Bool,
+        cameraWarmupMs: Int64 = 0,
+        prepareForPublication: @escaping @Sendable () async throws -> Void = {},
         isCurrent: @escaping RealtimeConnectionValidity,
         onHeartbeatFailure: @escaping RealtimeConnectionHeartbeatFailureHandler
     ) async throws -> RealtimeMediaStream {
@@ -171,7 +175,8 @@ actor XmaxRealtimeConnectionManager {
         var sessionActivated = false
 
         do {
-            connectionStartedAt = ProcessInfo.processInfo.systemUptime
+            let startedAt = ProcessInfo.processInfo.systemUptime
+            connectionStartedAt = startedAt
             heartbeatStarted = false
             heartbeatFailureHandler = onHeartbeatFailure
             RealtimeStartup.current?.recordStage(.sessionCreation)
@@ -187,6 +192,18 @@ actor XmaxRealtimeConnectionManager {
             try await streamController.connect(
                 connection: connection,
                 includeLocalAudio: includeLocalAudio,
+                beforePublish: {
+                    if cameraWarmupMs > 0 {
+                        let elapsed = ProcessInfo.processInfo.systemUptime - startedAt
+                        let remaining = Double(cameraWarmupMs) / 1_000 - elapsed
+                        if remaining > 0 {
+                            let nanoseconds = UInt64(min(remaining * 1_000_000_000, Double(UInt64.max / 2)))
+                            try await Task.sleep(nanoseconds: nanoseconds)
+                        }
+                    }
+                    try Self.ensureCurrent(isCurrent)
+                    try await prepareForPublication()
+                },
                 ensureActive: {
                     try Self.ensureCurrent(isCurrent)
                 }

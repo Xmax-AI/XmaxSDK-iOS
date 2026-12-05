@@ -36,15 +36,6 @@ protocol RtcPlatform: AnyObject, Sendable {
     /// - Throws: An error if video source configuration fails.
     func useExternalVideoSource() throws
 
-    /// Updates uplink video mirroring.
-    ///
-    /// - Parameter position: The current camera position.
-    ///
-    /// - Throws: An error if encoder mirroring cannot be configured.
-    func configureLocalVideoMirror(
-        for position: CameraPosition
-    ) throws
-
     /// Switches to microphone input and starts capture.
     ///
     /// - Throws: An error if source switching or capture fails.

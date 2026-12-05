@@ -10,7 +10,7 @@
 
 import Foundation
 
-/// Checks and requests camera and microphone permissions.
+/// Checks camera and microphone permissions granted to the app.
 final class PermissionManager: PermissionManaging, Sendable {
 
     /// The platform authorization client.
@@ -23,29 +23,29 @@ final class PermissionManager: PermissionManaging, Sendable {
         self.authorizationClient = authorizationClient
     }
 
-    /// Requests camera access if necessary and verifies authorization.
+    /// Verifies camera authorization.
     ///
     /// - Throws: A camera permission error if access is denied, restricted, or not granted.
     func ensureCameraPermission() async throws {
-        try await ensurePermission(
+        try ensurePermission(
             .camera,
             errorCode: .cameraPermissionDenied,
             errorMessage: "Camera permission is unavailable or was denied"
         )
     }
 
-    /// Requests microphone access if necessary and verifies authorization.
+    /// Verifies microphone authorization.
     ///
     /// - Throws: A microphone permission error if access is denied, restricted, or not granted.
     func ensureMicrophonePermission() async throws {
-        try await ensurePermission(
+        try ensurePermission(
             .microphone,
             errorCode: .microphonePermissionDenied,
             errorMessage: "Microphone permission is unavailable or was denied"
         )
     }
 
-    /// Checks authorization and requests access when necessary.
+    /// Checks authorization without initiating a permission prompt.
     ///
     /// - Parameters:
     ///   - permission: The media permission to request.
@@ -57,28 +57,9 @@ final class PermissionManager: PermissionManaging, Sendable {
         _ permission: MediaPermission,
         errorCode: XmaxErrorCode,
         errorMessage: String
-    ) async throws {
-        switch authorizationClient.authorizationStatus(permission) {
-        case .authorized:
-            return
-        case .notDetermined:
-            do {
-                if try await authorizationClient.requestAccess(permission) {
-                    return
-                }
-            } catch {
-                XmaxLogger.permission.error(
-                    message:
-                        "权限申请失败 (Permission Request Failed)\n└─ \(XmaxLogger.localized("原因：", "Reason: "))\((error as NSError).localizedDescription)"
-                )
-            }
-        case .restricted, .denied:
-            break
+    ) throws {
+        guard authorizationClient.authorizationStatus(permission) == .authorized else {
+            throw XmaxError(code: errorCode, message: errorMessage)
         }
-
-        throw XmaxError(
-            code: errorCode,
-            message: errorMessage
-        )
     }
 }

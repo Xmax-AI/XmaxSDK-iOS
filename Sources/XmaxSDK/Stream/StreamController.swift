@@ -312,12 +312,14 @@ final class StreamController: StreamControlling, RtcEventListener,
     /// - Parameters:
     ///   - connection: The RTC room, user, token, and result user information.
     ///   - includeLocalAudio: Whether to publish audio alongside local video.
+    ///   - beforePublish: Preparation to complete after joining and before publishing.
     ///   - ensureActive: The connection validity check across asynchronous boundaries;
     ///
     /// - Throws: An error if cancelled or RTC join, configuration, or local publication fails.
     func connect(
         connection: RealtimeSessionConnection,
         includeLocalAudio: Bool,
+        beforePublish: @escaping @Sendable () async throws -> Void = {},
         ensureActive: @escaping @Sendable () throws -> Void
     ) async throws {
         try ensureActive()
@@ -331,6 +333,8 @@ final class StreamController: StreamControlling, RtcEventListener,
             connection: connection,
             ensureActive: ensureActive
         )
+        try ensureActive()
+        try await beforePublish()
         try ensureActive()
         try publishLocalStream(includeAudio: includeLocalAudio)
     }

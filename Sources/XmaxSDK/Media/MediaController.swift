@@ -206,8 +206,8 @@ actor MediaController: MediaControlling {
     ///
     /// - Parameters:
     ///   - videoFormat: The requested camera video format.
-    ///   - position: The initial camera position.
-    ///   - useMicrophone: Whether to request microphone access and capture audio while connected.
+    ///   - configuration: The camera and microphone selection and capture settings.
+    ///   - replacingExistingSource: Whether an open room's input may be replaced.
     ///
     /// - Returns: The local camera media stream.
     ///
@@ -215,16 +215,34 @@ actor MediaController: MediaControlling {
     ///   existing active media source also prevents creation.
     func createLocalCameraStream(
         videoFormat: RealtimeVideoFormat,
+        configuration: CameraInputConfiguration,
+        replacingExistingSource: Bool
+    ) async throws -> RealtimeMediaStream {
+        try await createSource(kind: .camera, replacingExistingSource: replacingExistingSource) {
+            try await self.cameraController.createLocalCameraStream(
+                videoFormat: videoFormat,
+                configuration: configuration
+            )
+        }
+    }
+
+    func createLocalCameraStream(
+        videoFormat: RealtimeVideoFormat,
         position: CameraPosition,
         useMicrophone: Bool = false
     ) async throws -> RealtimeMediaStream {
-        try await createSource(kind: .camera) {
-            try await self.cameraController.createLocalCameraStream(
-                videoFormat: videoFormat,
-                position: position,
-                useMicrophone: useMicrophone
-            )
-        }
+        try await createLocalCameraStream(
+            videoFormat: videoFormat,
+            configuration: CameraInputConfiguration(
+                camera: .position(position), microphone: useMicrophone ? .systemDefault : .disabled,
+                rotation: .rotation0, mirror: nil, warmupMs: 0
+            ),
+            replacingExistingSource: false
+        )
+    }
+
+    var cameraWarmupMs: Int64 {
+        activeSource?.kind == .camera ? cameraController.warmupMs : 0
     }
 
     /// Starts microphone capture for a configured camera source.
@@ -236,6 +254,11 @@ actor MediaController: MediaControlling {
             return
         }
         try cameraController.startMicrophoneCapture()
+    }
+
+    func waitForMicrophoneInput() async throws {
+        guard activeSource?.kind == .camera else { return }
+        try await cameraController.waitForMicrophoneInput()
     }
 
     /// Stops microphone capture while retaining camera preview and configuration.
@@ -529,6 +552,7 @@ private extension MediaController {
     ///
     /// - Parameters:
     ///   - kind: The source type to create.
+    ///   - replacingExistingSource: Whether the old input can be stopped while retaining the engine.
     ///   - body: The creation operation performed after engine initialization.
     ///
     /// - Returns: The created local stream whose binding remains current.
@@ -537,24 +561,30 @@ private extension MediaController {
     ///   cancelled.
     func createSource(
         kind: LocalMediaKind,
+        replacingExistingSource: Bool = false,
         operation body:
             @escaping @Sendable () async throws ->
             RealtimeMediaStream
     ) async throws -> RealtimeMediaStream {
-        guard activeSource == nil else {
+        guard activeSource == nil || (replacingExistingSource && mediaOperation == nil && stopOperation == nil) else {
             throw XmaxError(
                 code: .invalidConfiguration,
                 message: "Stop the current local media stream before creating another one"
             )
         }
 
+        let previousKind = activeSource?.kind
         let sourceID = UUID()
         activeSource = ActiveLocalMediaSource(
             id: sourceID,
             kind: kind
         )
         let operation = makeMediaOperation(sourceID: sourceID) {
-            try await self.rtcManager.initialize()
+            if let previousKind {
+                await self.stopSource(kind: previousKind)
+            } else {
+                try await self.rtcManager.initialize()
+            }
             try Task.checkCancellation()
             return try await body()
         }

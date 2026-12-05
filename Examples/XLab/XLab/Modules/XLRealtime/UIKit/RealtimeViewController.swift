@@ -1214,10 +1214,11 @@ final class RealtimeViewController: UIViewController, UIGestureRecognizerDelegat
             }
             return stream
         case nil:
+            try await RealtimeCapturePermissions.requestCameraAndMicrophone()
             return try await realtimeManager.createLocalCameraStream(
                 videoFormat: RealtimePreferences.cameraVideoFormat,
-                position: .front,
-                useMicrophone: true
+                camera: .position(.front),
+                microphone: .systemDefault
             )
         }
     }
