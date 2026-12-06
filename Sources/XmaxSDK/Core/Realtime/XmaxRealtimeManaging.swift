@@ -367,8 +367,8 @@ public protocol XmaxRealtimeManaging: Sendable {
 
     /// Creates a looping audio and video stream from a local video file.
     ///
-    /// The stream retains the video's display aspect ratio and uses the model's default frame rate.
-    /// The generation canvas is resolved separately.
+    /// Playback starts during stream creation. The stream retains the video's display aspect ratio
+    /// and uses the model's default frame rate. The generation canvas is resolved separately.
     ///
     /// - Parameter fileURL: The local video file URL.
     ///
@@ -497,7 +497,6 @@ public protocol XmaxRealtimeManaging: Sendable {
     /// Starts generation with a local stream or updates the active task.
     ///
     /// Opens or reuses an RTC connection and publishes the local stream as needed.
-    /// Local video file playback continues during connection and generation.
     ///
     /// This call waits for the first result frame when starting a task. When updating a task, it
     /// returns after sending the conditions. The 30-second deadline starts at the call and includes
