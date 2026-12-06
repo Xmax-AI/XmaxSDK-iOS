@@ -26,40 +26,16 @@ public protocol XmaxRealtimeManaging: Sendable {
         get async
     }
 
+    /// Sets the realtime state listener.
+    ///
+    /// - Parameter listener: The state change handler, or `nil` to remove the listener.
+    func setStateListener(
+        _ listener: RealtimeStateListener?
+    ) async
+
     /// The camera's resolved media format, or `nil` without a camera stream. Uplink quality changes
     /// do not affect it.
     var currentCameraFormat: RealtimeVideoFormat? {
-        get async
-    }
-
-    /// The applied uplink level, or `nil` before connection completes or after disconnection
-    /// begins.
-    var uplinkQualityLevel: RealtimeQualityLevel? {
-        get async
-    }
-
-    /// The submitted downlink level, or `nil` before connection completes or after disconnection
-    /// begins.
-    ///
-    /// The server may begin returning the new dimensions after this value changes.
-    var downlinkQualityLevel: RealtimeQualityLevel? {
-        get async
-    }
-
-    /// Whether remote video frame interpolation is currently enabled.
-    var isFrameInterpolationEnabled: Bool {
-        get async
-    }
-
-    /// The local media preview volume, in the range `0...1`.
-    var localAudioVolume: Float {
-        get async
-    }
-
-    /// The remote audio playback volume, in the range `0...1`.
-    ///
-    /// Creating a video file stream sets this value to 1. Other local stream types set it to 0.
-    var remoteAudioVolume: Float {
         get async
     }
 
@@ -92,13 +68,23 @@ public protocol XmaxRealtimeManaging: Sendable {
     ) async throws
 
     /// Applies a clockwise correction to the active camera's preview and generation input.
+    ///
     /// Subsequent frames use the corrected angle within the configured output dimensions.
     /// The video track, preview binding, RTC connection, and generation task are retained.
     ///
     /// - Parameter rotation: The correction from automatic orientation. Use `.rotation0` to
     ///   restore automatic orientation.
+    ///
     /// - Throws: An error if no camera is active or another operation prevents the update.
-    func setCameraRotation(rotation: RealtimeCameraRotation) async throws
+    func setCameraRotation(
+        rotation: RealtimeCameraRotation
+    ) async throws
+
+    /// The applied uplink level, or `nil` before connection completes or after disconnection
+    /// begins.
+    var uplinkQualityLevel: RealtimeQualityLevel? {
+        get async
+    }
 
     /// Changes the uplink encoding level during generation without changing capture or generation
     /// dimensions.
@@ -113,6 +99,14 @@ public protocol XmaxRealtimeManaging: Sendable {
         _ level: RealtimeQualityLevel
     ) async throws
 
+    /// The submitted downlink level, or `nil` before connection completes or after disconnection
+    /// begins.
+    ///
+    /// The server may begin returning the new dimensions after this value changes.
+    var downlinkQualityLevel: RealtimeQualityLevel? {
+        get async
+    }
+
     /// Changes the downlink level during generation while retaining frame interpolation limits.
     ///
     /// Automatic adaptation may subsequently change the level; a manual selection does not lock it.
@@ -125,26 +119,76 @@ public protocol XmaxRealtimeManaging: Sendable {
         _ level: RealtimeQualityLevel
     ) async throws
 
-    /// Sets the realtime state listener.
+    /// Whether remote video frame interpolation is currently enabled.
+    var isFrameInterpolationEnabled: Bool {
+        get async
+    }
+
+    /// Enables or disables frame interpolation for remote video.
     ///
-    /// - Parameter listener: The state change handler, or `nil` to remove the listener.
-    func setStateListener(
-        _ listener: RealtimeStateListener?
-    ) async
+    /// This setting overrides the initial configuration. Enabling interpolation requests reduced
+    /// output dimensions; disabling it restores the dimensions for the current quality level
+    /// without reconnecting or restarting generation. Original frames remain visible while output
+    /// dimensions change.
+    ///
+    /// - Parameter enabled: Whether to enable remote video frame interpolation.
+    ///
+    /// - Throws: An error if another operation is active, interpolation is unsupported, or
+    ///   signaling fails.
+    func setFrameInterpolationEnabled(
+        _ enabled: Bool
+    ) async throws
+
+    /// The local media preview volume, in the range `0...1`.
+    var localAudioVolume: Float {
+        get async
+    }
+
+    /// Sets the local media preview volume.
+    ///
+    /// - Parameter volume: The preview volume, in the range `0...1`.
+    ///
+    /// - Throws: An error if the volume is outside the valid range.
+    func setLocalAudioVolume(
+        _ volume: Float
+    ) async throws
+
+    /// The remote audio playback volume, in the range `0...1`.
+    ///
+    /// Creating a video file stream sets this value to 1. Other local stream types set it to 0.
+    var remoteAudioVolume: Float {
+        get async
+    }
+
+    /// Sets the remote audio playback volume.
+    ///
+    /// The setting is retained before connection or subscription and applied before remote audio
+    /// playback. Call this method after creating the local stream to override its initial volume.
+    ///
+    /// - Parameter volume: The remote playback volume, in the range `0...1`.
+    ///
+    /// - Throws: An error if the volume is invalid or RTC volume configuration fails.
+    func setRemoteAudioVolume(
+        _ volume: Float
+    ) async throws
 
     /// Registers a listener for decoded RTC room events. Pass `nil` to remove it.
     ///
     /// Register before connecting to observe messages as soon as the room opens. The listener
     /// stays registered across room changes. Callbacks run serially on the signaling actor and
     /// should return promptly.
-    func setRoomMessageListener(_ listener: RealtimeRoomMessageListener?) async
+    func setRoomMessageListener(
+        _ listener: RealtimeRoomMessageListener?
+    ) async
 
     /// Delivers video frames accepted by the Agora uplink, with the input task and frame IDs.
     ///
     /// Callbacks run serially on a background queue. The SDK owns the copied pixels, which can be
     /// retained after the callback returns. Match events from this listener with remote video using
     /// both IDs. Passing `nil` invalidates queued callbacks.
-    func setLocalMediaFrameListener(_ listener: RealtimeMediaFrameListener?) async
+    func setLocalMediaFrameListener(
+        _ listener: RealtimeMediaFrameListener?
+    ) async
 
     /// Sets one listener for the result user's PCM and processed remote video.
     ///
@@ -194,46 +238,12 @@ public protocol XmaxRealtimeManaging: Sendable {
         _ listener: RealtimePerformanceAlarmListener?
     ) async
 
-    /// Sets the local media preview volume.
-    ///
-    /// - Parameter volume: The preview volume, in the range `0...1`.
-    ///
-    /// - Throws: An error if the volume is outside the valid range.
-    func setLocalAudioVolume(
-        _ volume: Float
-    ) async throws
-
-    /// Sets the remote audio playback volume.
-    ///
-    /// The setting is retained before connection or subscription and applied before remote audio
-    /// playback. Call this method after creating the local stream to override its initial volume.
-    ///
-    /// - Parameter volume: The remote playback volume, in the range `0...1`.
-    ///
-    /// - Throws: An error if the volume is invalid or RTC volume configuration fails.
-    func setRemoteAudioVolume(
-        _ volume: Float
-    ) async throws
-
-    /// Enables or disables frame interpolation for remote video.
-    ///
-    /// This setting overrides the initial configuration. Enabling interpolation requests reduced
-    /// output dimensions; disabling it restores the dimensions for the current quality level
-    /// without reconnecting or restarting generation. Original frames remain visible while output
-    /// dimensions change.
-    ///
-    /// - Parameter enabled: Whether to enable remote video frame interpolation.
-    ///
-    /// - Throws: An error if another operation is active, interpolation is unsupported, or
-    ///   signaling fails.
-    func setFrameInterpolationEnabled(
-        _ enabled: Bool
-    ) async throws
-
     /// Creates a local camera stream and waits for its first captured frame.
+    ///
     /// Request camera and any required microphone permissions before calling. Attach the returned
     /// track to a preview view to reach `ready`. A connected room without a generation task can
     /// replace its local input and publish it through `startGeneration(localStream:)`.
+    ///
     /// - Parameters:
     ///   - videoFormat: The model-supported format with a frame rate in `1...30` fps.
     ///   - camera: A position or device ID. `nil` prefers the front camera and falls back to another compatible device.
@@ -241,7 +251,9 @@ public protocol XmaxRealtimeManaging: Sendable {
     ///   - rotation: The clockwise correction from automatic orientation. Defaults to `rotation0`.
     ///   - mirror: The horizontal mirror override. `nil` mirrors front-facing cameras.
     ///   - warmupMs: Nonnegative publication warmup in milliseconds, starting at connection setup. Defaults to zero.
+    ///
     /// - Returns: A local media stream containing the selected camera's video track.
+    ///
     /// - Throws: An error if the options, permissions, device selection, or capture is invalid.
     func createLocalCameraStream(
         videoFormat: RealtimeVideoFormat,
@@ -265,6 +277,7 @@ public protocol XmaxRealtimeManaging: Sendable {
     /// restore the previous camera if startup fails.
     ///
     /// - Returns: The local stream with its existing video track and updated camera device.
+    ///
     /// - Throws: An error if the active camera is external or unavailable, realtime is transitioning,
     ///   or camera switching or generation restart fails.
     func toggleCamera() async throws -> RealtimeMediaStream
@@ -276,9 +289,13 @@ public protocol XmaxRealtimeManaging: Sendable {
     /// frame before the switch completes. The SDK tries to restore the previous camera if startup fails.
     ///
     /// - Parameter deviceId: A camera identifier returned by `MediaDevices.listCameraDevices()`.
+    ///
     /// - Returns: The local stream with its existing video track and updated camera device.
+    ///
     /// - Throws: An error if the state or target device prevents switching.
-    func switchCamera(deviceId: String) async throws -> RealtimeMediaStream
+    func switchCamera(
+        deviceId: String
+    ) async throws -> RealtimeMediaStream
 
     /// Switches the input for a camera stream created with microphone capture enabled.
     ///
@@ -288,8 +305,11 @@ public protocol XmaxRealtimeManaging: Sendable {
     ///
     /// - Parameter deviceId: An ID from `MediaDevices.listMicrophoneDevices()`, or `nil` for
     ///   system-default routing.
+    ///
     /// - Throws: An error if the state, stream, input selection, or audio routing prevents switching.
-    func switchMicrophone(deviceId: String?) async throws
+    func switchMicrophone(
+        deviceId: String?
+    ) async throws
 
     /// Creates a continuous video frame stream from encoded image data.
     ///
@@ -426,25 +446,34 @@ public protocol XmaxRealtimeManaging: Sendable {
     func close() async
 
     /// Stops generation, unpublishes local audio and video, and stops microphone capture.
+    ///
     /// Equivalent to `stopGeneration(unpublishStream: true)`.
+    ///
     /// - Returns: The last task stopped in the retained room, or `nil` if no such task exists.
+    ///
     /// - Throws: An error if generation or publication cleanup fails.
     @discardableResult
     func stopGeneration() async throws -> String?
 
     /// Stops the current generation while preserving the RTC room and local preview.
+    ///
     /// This call waits for local cleanup and transmission of the stop signal. If the previous
     /// task had a result stream, the next start waits for the service to confirm it has stopped.
     ///
     /// A pending generation is cancelled. If it was still joining, the incomplete connection is
     /// cancelled. A call without a connection or pending generation has no effect.
+    ///
     /// - Parameter unpublishStream: Stops local audio and video publication and microphone capture
     ///   when `true`. Pass the local stream to `startGeneration` to publish it again in the same room.
     ///   When `false`, the current publication and microphone are retained.
+    ///
     /// - Returns: The last task stopped in the retained room, or `nil` if no such task exists.
+    ///
     /// - Throws: An error if generation or publication cleanup fails.
     @discardableResult
-    func stopGeneration(unpublishStream: Bool) async throws -> String?
+    func stopGeneration(
+        unpublishStream: Bool
+    ) async throws -> String?
 
     /// Starts generation or updates conditions for the active task.
     ///
