@@ -32,6 +32,37 @@ public protocol XmaxRealtimeManaging: Sendable {
         get async
     }
 
+    /// The applied uplink level, or `nil` before connection completes or after disconnection
+    /// begins.
+    var uplinkQualityLevel: RealtimeQualityLevel? {
+        get async
+    }
+
+    /// The submitted downlink level, or `nil` before connection completes or after disconnection
+    /// begins.
+    ///
+    /// The server may begin returning the new dimensions after this value changes.
+    var downlinkQualityLevel: RealtimeQualityLevel? {
+        get async
+    }
+
+    /// Whether remote video frame interpolation is currently enabled.
+    var isFrameInterpolationEnabled: Bool {
+        get async
+    }
+
+    /// The local media preview volume, in the range `0...1`.
+    var localAudioVolume: Float {
+        get async
+    }
+
+    /// The remote audio playback volume, in the range `0...1`.
+    ///
+    /// Creating a video file stream sets this value to 1. Other local stream types set it to 0.
+    var remoteAudioVolume: Float {
+        get async
+    }
+
     /// Updates a ready, disconnected camera stream while preserving its track and view bindings.
     ///
     /// A changed format takes effect when capture produces its first frame. If startup fails,
@@ -69,20 +100,6 @@ public protocol XmaxRealtimeManaging: Sendable {
     /// - Throws: An error if no camera is active or another operation prevents the update.
     func setCameraRotation(rotation: RealtimeCameraRotation) async throws
 
-    /// The applied uplink level, or `nil` before connection completes or after disconnection
-    /// begins.
-    var uplinkQualityLevel: RealtimeQualityLevel? {
-        get async
-    }
-
-    /// The submitted downlink level, or `nil` before connection completes or after disconnection
-    /// begins.
-    ///
-    /// The server may begin returning the new dimensions after this value changes.
-    var downlinkQualityLevel: RealtimeQualityLevel? {
-        get async
-    }
-
     /// Changes the uplink encoding level during generation without changing capture or generation
     /// dimensions.
     ///
@@ -107,23 +124,6 @@ public protocol XmaxRealtimeManaging: Sendable {
     func setDownlinkQualityLevel(
         _ level: RealtimeQualityLevel
     ) async throws
-
-    /// Whether remote video frame interpolation is currently enabled.
-    var isFrameInterpolationEnabled: Bool {
-        get async
-    }
-
-    /// The local media preview volume, in the range `0...1`.
-    var localAudioVolume: Float {
-        get async
-    }
-
-    /// The remote audio playback volume, in the range `0...1`.
-    ///
-    /// Creating a video file stream sets this value to 1. Other local stream types set it to 0.
-    var remoteAudioVolume: Float {
-        get async
-    }
 
     /// Sets the realtime state listener.
     ///
