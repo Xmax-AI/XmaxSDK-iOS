@@ -827,21 +827,18 @@ final class StorageViewController: UIViewController {
                 )
                 let storage = try client.createStorageManager()
                 let progress: XmaxStorageProgressHandler = { [weak self] value in
-                    let fraction = Float(value.fractionCompleted)
-                    DispatchQueue.main.async { self?.applyUploadProgress(fraction) }
+                    DispatchQueue.main.async { self?.applyUploadProgress(value.fractionCompleted) }
                 }
                 let uploaded: XmaxUploadedFile
                 switch kind {
                 case .image:
                     uploaded = try await storage.uploadImage(
                         at: fileURL,
-                        contentType: nil,
                         safetyCheck: withSafetyCheck,
-                        compression: true,
                         progress: progress
                     )
                 case .video:
-                    uploaded = try await storage.uploadVideo(at: fileURL, contentType: nil, progress: progress)
+                    uploaded = try await storage.uploadVideo(at: fileURL, progress: progress)
                 }
                 await MainActor.run {
                     self.finishUpload(url: uploaded.url, elapsed: Date().timeIntervalSince(startedAt))

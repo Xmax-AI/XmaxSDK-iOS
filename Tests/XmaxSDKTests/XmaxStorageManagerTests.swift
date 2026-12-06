@@ -16,7 +16,7 @@ import XCTest
 final class XmaxStorageManagerTests: XCTestCase {
     func testUploadImageDelegatesDataAndConvertsProgressAndResult() async throws {
         let service = XmaxStorageServiceStub()
-        let manager = XmaxStorageManager(storageService: service)
+        let manager: any XmaxStorageManaging = XmaxStorageManager(storageService: service)
         let progressRecorder = XmaxStorageProgressRecorder()
         let data = Data("image".utf8)
 
@@ -24,8 +24,6 @@ final class XmaxStorageManagerTests: XCTestCase {
             data,
             fileName: "image.png",
             contentType: "image/png",
-            safetyCheck: false,
-            compression: true,
             progress: progressRecorder.handler
         )
 
@@ -44,7 +42,12 @@ final class XmaxStorageManagerTests: XCTestCase {
         )
         XCTAssertEqual(
             progressRecorder.values,
-            [XmaxStorageProgressValue(completed: 25, total: 100)]
+            [
+                XmaxStorageProgress(
+                    completedBytes: 25,
+                    totalBytes: 100
+                )
+            ]
         )
         XCTAssertEqual(
             result,
@@ -61,7 +64,10 @@ final class XmaxStorageManagerTests: XCTestCase {
         let manager: any XmaxStorageManaging = XmaxStorageManager(storageService: service)
         let fileURL = URL(fileURLWithPath: "/tmp/image.heic")
 
-        _ = try await manager.uploadImage(at: fileURL)
+        _ = try await manager.uploadImage(
+            at: fileURL,
+            progress: { _ in }
+        )
 
         XCTAssertEqual(service.calls, [
             .uploadImageFile(
@@ -69,7 +75,7 @@ final class XmaxStorageManagerTests: XCTestCase {
                 contentType: nil,
                 safetyCheck: false,
                 compression: true,
-                hasProgress: false
+                hasProgress: true
             )
         ])
     }
@@ -149,6 +155,95 @@ final class XmaxStorageManagerTests: XCTestCase {
                 byteCount: 512
             )
         )
+    }
+
+    func testUploadsAcceptFilesystemPaths() async throws {
+        let service = XmaxStorageServiceStub()
+        let manager: any XmaxStorageManaging = XmaxStorageManager(storageService: service)
+        let imageURL = URL(fileURLWithPath: "/tmp/input #1.heic")
+        let videoURL = URL(fileURLWithPath: "/tmp/input #1.mov")
+
+        _ = try await manager.uploadImage(
+            filePath: imageURL.path,
+            safetyCheck: true,
+            progress: { _ in }
+        )
+        _ = try await manager.uploadVideo(filePath: videoURL.path)
+
+        XCTAssertEqual(
+            service.calls,
+            [
+                .uploadImageFile(
+                    fileURL: imageURL,
+                    contentType: nil,
+                    safetyCheck: true,
+                    compression: true,
+                    hasProgress: true
+                ),
+                .uploadVideoFile(
+                    fileURL: videoURL,
+                    contentType: nil,
+                    hasProgress: false
+                )
+            ]
+        )
+    }
+
+    func testDownloadsAcceptURLStringsAndFilesystemPaths() async throws {
+        let service = XmaxStorageServiceStub()
+        let manager: any XmaxStorageManaging = XmaxStorageManager(storageService: service)
+        let remoteImage = URL(string: "https://example.com/image.png")!
+        let remoteVideo = URL(string: "https://example.com/video.mp4")!
+        let imageURL = URL(fileURLWithPath: "/tmp/download #1.png")
+        let videoURL = URL(fileURLWithPath: "/tmp/download #1.mp4")
+        let progressRecorder = XmaxStorageProgressRecorder()
+
+        let image = try await manager.downloadImage(
+            remoteURL: remoteImage.absoluteString,
+            destinationPath: imageURL.path
+        )
+        let video = try await manager.downloadVideo(
+            remoteURL: remoteVideo.absoluteString,
+            destinationPath: videoURL.path,
+            progress: progressRecorder.handler
+        )
+
+        XCTAssertEqual(
+            service.calls,
+            [
+                .downloadImage(
+                    remoteURL: remoteImage,
+                    destinationURL: imageURL,
+                    hasProgress: false
+                ),
+                .downloadVideo(
+                    remoteURL: remoteVideo,
+                    destinationURL: videoURL,
+                    hasProgress: true
+                )
+            ]
+        )
+        XCTAssertEqual(image.fileURL, imageURL)
+        XCTAssertEqual(video.fileURL, videoURL)
+        XCTAssertEqual(progressRecorder.values.first?.fractionCompleted, 1)
+    }
+
+    func testProgressClampsByteRatiosAndReportsZeroForUnknownTotals() {
+        let samples: [(completedBytes: Int64, totalBytes: Int64, fraction: Float)] = [
+            (25, 100, 0.25),
+            (150, 100, 1),
+            (-25, 100, 0),
+            (25, 0, 0),
+            (25, -1, 0),
+        ]
+
+        for sample in samples {
+            let progress = XmaxStorageProgress(
+                completedBytes: sample.completedBytes,
+                totalBytes: sample.totalBytes
+            )
+            XCTAssertEqual(progress.fractionCompleted, sample.fraction)
+        }
     }
 
     func testManagerMapsUnknownServiceErrorToXmaxError() async {
@@ -380,30 +475,20 @@ private extension XmaxStorageServiceStub {
     }
 }
 
-private struct XmaxStorageProgressValue: Equatable, Sendable {
-    let completed: Int64
-    let total: Int64
-}
-
 private final class XmaxStorageProgressRecorder: @unchecked Sendable {
 
     // 并发状态
     private let lock = NSLock()
-    private var storedValues: [XmaxStorageProgressValue] = []
+    private var storedValues: [XmaxStorageProgress] = []
 
-    var values: [XmaxStorageProgressValue] {
+    var values: [XmaxStorageProgress] {
         lock.withLock { storedValues }
     }
 
     var handler: XmaxStorageProgressHandler {
         { [weak self] progress in
             self?.lock.withLock {
-                self?.storedValues.append(
-                    XmaxStorageProgressValue(
-                        completed: progress.completedUnitCount,
-                        total: progress.totalUnitCount
-                    )
-                )
+                self?.storedValues.append(progress)
             }
         }
     }

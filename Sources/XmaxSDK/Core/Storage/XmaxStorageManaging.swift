@@ -140,6 +140,42 @@ public extension XmaxStorageManaging {
         )
     }
 
+    /// Uploads encoded image data with JPEG compression and transfer progress.
+    func uploadImage(
+        _ data: Data,
+        fileName: String,
+        contentType: String,
+        safetyCheck: Bool = false,
+        progress: XmaxStorageProgressHandler?
+    ) async throws -> XmaxUploadedFile {
+        try await uploadImage(
+            data,
+            fileName: fileName,
+            contentType: contentType,
+            safetyCheck: safetyCheck,
+            compression: true,
+            progress: progress
+        )
+    }
+
+    /// Uploads encoded image data with optional JPEG compression and transfer progress.
+    func uploadImage(
+        _ data: Data,
+        fileName: String,
+        contentType: String,
+        compression: Bool,
+        progress: XmaxStorageProgressHandler?
+    ) async throws -> XmaxUploadedFile {
+        try await uploadImage(
+            data,
+            fileName: fileName,
+            contentType: contentType,
+            safetyCheck: false,
+            compression: compression,
+            progress: progress
+        )
+    }
+
     /// Uploads a local image file, compressing to JPEG by default.
     func uploadImage(
         at fileURL: URL,
@@ -153,6 +189,71 @@ public extension XmaxStorageManaging {
             safetyCheck: safetyCheck,
             compression: compression,
             progress: nil
+        )
+    }
+
+    /// Uploads a local image file with progress, inferring its MIME type from its name.
+    func uploadImage(
+        at fileURL: URL,
+        safetyCheck: Bool = false,
+        compression: Bool = true,
+        progress: XmaxStorageProgressHandler?
+    ) async throws -> XmaxUploadedFile {
+        try await uploadImage(
+            at: fileURL,
+            contentType: nil,
+            safetyCheck: safetyCheck,
+            compression: compression,
+            progress: progress
+        )
+    }
+
+    /// Uploads a local image file with JPEG compression and transfer progress.
+    func uploadImage(
+        at fileURL: URL,
+        contentType: String?,
+        safetyCheck: Bool = false,
+        progress: XmaxStorageProgressHandler?
+    ) async throws -> XmaxUploadedFile {
+        try await uploadImage(
+            at: fileURL,
+            contentType: contentType,
+            safetyCheck: safetyCheck,
+            compression: true,
+            progress: progress
+        )
+    }
+
+    /// Uploads a local image file with optional JPEG compression and transfer progress.
+    func uploadImage(
+        at fileURL: URL,
+        contentType: String?,
+        compression: Bool,
+        progress: XmaxStorageProgressHandler?
+    ) async throws -> XmaxUploadedFile {
+        try await uploadImage(
+            at: fileURL,
+            contentType: contentType,
+            safetyCheck: false,
+            compression: compression,
+            progress: progress
+        )
+    }
+
+    /// Uploads an image from a local filesystem path.
+    func uploadImage(
+        filePath: String,
+        contentType: String? = nil,
+        safetyCheck: Bool = false,
+        compression: Bool = true,
+        progress: XmaxStorageProgressHandler? = nil
+    ) async throws -> XmaxUploadedFile {
+        try await uploadImage(
+            at: localFileURL(filePath),
+            contentType: contentType,
+            safetyCheck: safetyCheck,
+            compression: compression,
+            progress: progress
         )
     }
 
@@ -199,6 +300,31 @@ public extension XmaxStorageManaging {
         )
     }
 
+    /// Uploads a local video file with progress, inferring its MIME type from its name.
+    func uploadVideo(
+        at fileURL: URL,
+        progress: XmaxStorageProgressHandler?
+    ) async throws -> XmaxUploadedFile {
+        try await uploadVideo(
+            at: fileURL,
+            contentType: nil,
+            progress: progress
+        )
+    }
+
+    /// Uploads a video from a local filesystem path.
+    func uploadVideo(
+        filePath: String,
+        contentType: String? = nil,
+        progress: XmaxStorageProgressHandler? = nil
+    ) async throws -> XmaxUploadedFile {
+        try await uploadVideo(
+            at: localFileURL(filePath),
+            contentType: contentType,
+            progress: progress
+        )
+    }
+
     /// Downloads an image to a local file.
     ///
     /// - Parameters:
@@ -216,6 +342,19 @@ public extension XmaxStorageManaging {
             from: remoteURL,
             to: destinationURL,
             progress: nil
+        )
+    }
+
+    /// Downloads an image from an HTTP or HTTPS URL to a local filesystem path.
+    func downloadImage(
+        remoteURL: String,
+        destinationPath: String,
+        progress: XmaxStorageProgressHandler? = nil
+    ) async throws -> XmaxDownloadedFile {
+        try await downloadImage(
+            from: downloadURL(remoteURL),
+            to: localFileURL(destinationPath),
+            progress: progress
         )
     }
 
@@ -237,5 +376,47 @@ public extension XmaxStorageManaging {
             to: destinationURL,
             progress: nil
         )
+    }
+
+    /// Downloads a video from an HTTP or HTTPS URL to a local filesystem path.
+    func downloadVideo(
+        remoteURL: String,
+        destinationPath: String,
+        progress: XmaxStorageProgressHandler? = nil
+    ) async throws -> XmaxDownloadedFile {
+        try await downloadVideo(
+            from: downloadURL(remoteURL),
+            to: localFileURL(destinationPath),
+            progress: progress
+        )
+    }
+}
+
+private extension XmaxStorageManaging {
+
+    /// Converts a nonblank filesystem path to a local file URL.
+    func localFileURL(
+        _ path: String
+    ) throws -> URL {
+        guard !path.allSatisfy(\.isWhitespace) else {
+            throw XmaxError(
+                code: .invalidConfiguration,
+                message: "Storage file path cannot be blank"
+            )
+        }
+        return URL(fileURLWithPath: path)
+    }
+
+    /// Parses a download URL for validation by the transfer service.
+    func downloadURL(
+        _ value: String
+    ) throws -> URL {
+        guard let url = URL(string: value) else {
+            throw XmaxError(
+                code: .invalidConfiguration,
+                message: "Invalid download URL"
+            )
+        }
+        return url
     }
 }

@@ -192,9 +192,12 @@ private extension XmaxStorageManager {
             return nil
         }
         return { completedBytes, totalBytes in
-            let progress = Progress(totalUnitCount: totalBytes)
-            progress.completedUnitCount = completedBytes
-            handler(progress)
+            handler(
+                XmaxStorageProgress(
+                    completedBytes: completedBytes,
+                    totalBytes: totalBytes
+                )
+            )
         }
     }
 
