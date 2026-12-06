@@ -58,7 +58,7 @@ final class RealtimeSessionController: ObservableObject {
     }
 
     var supportedCameraRatios: [RealtimeCameraRatio] {
-        realtimeManager.options.model.supportedVideoFormats.compactMap(RealtimePreferences.cameraRatio(for:))
+        realtimeManager.configuration.model.supportedVideoFormats.compactMap(RealtimePreferences.cameraRatio(for:))
     }
 
     func updateCameraRatio(_ ratio: RealtimeCameraRatio) {

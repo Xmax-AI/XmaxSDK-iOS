@@ -43,7 +43,7 @@ final class XmaxClientTests: XCTestCase {
             options: options
         )
 
-        XCTAssertEqual(manager.options, options)
+        XCTAssertEqual(manager.configuration, options)
     }
 
     @MainActor
@@ -56,7 +56,7 @@ final class XmaxClientTests: XCTestCase {
             options: RealtimeConfiguration(model: .x2_1)
         )
 
-        XCTAssertEqual(manager.options.model, .x2_1)
+        XCTAssertEqual(manager.configuration.model, .x2_1)
     }
 
     func testCreateStorageManagerReturnsPublicStorageInterface() throws {

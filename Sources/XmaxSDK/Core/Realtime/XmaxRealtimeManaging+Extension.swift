@@ -28,7 +28,7 @@ public extension XmaxRealtimeManaging {
         mirror: Bool? = nil,
         warmupMs: Int64 = 0
     ) async throws -> RealtimeMediaStream {
-        let format = videoFormat ?? options.model.defaultCameraVideoFormat
+        let format = videoFormat ?? configuration.model.defaultCameraVideoFormat
         return try await createLocalCameraStream(
             videoFormat: format, camera: camera, microphone: microphone,
             rotation: rotation, mirror: mirror, warmupMs: warmupMs
@@ -44,7 +44,7 @@ public extension XmaxRealtimeManaging {
         mirror: Bool? = nil,
         warmupMs: Int64 = 0
     ) async throws -> RealtimeMediaStream {
-        let format = try options.model.resolveCameraFormat(ratio)
+        let format = try configuration.model.resolveCameraFormat(ratio)
         return try await createLocalCameraStream(
             videoFormat: format, camera: camera, microphone: microphone,
             rotation: rotation, mirror: mirror, warmupMs: warmupMs

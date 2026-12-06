@@ -17,7 +17,7 @@ import UIKit
 public protocol XmaxRealtimeManaging: Sendable {
 
     /// The realtime configuration.
-    var options: RealtimeConfiguration {
+    var configuration: RealtimeConfiguration {
         get
     }
 

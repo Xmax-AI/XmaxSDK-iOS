@@ -16,8 +16,8 @@ import UIKit
 /// Implements the public realtime API and sequences media, connection, and generation workflows.
 actor XmaxRealtimeManager: XmaxRealtimeManaging {
 
-    /// The model, interpolation, and adaptive quality configuration supplied at creation.
-    nonisolated let options: RealtimeConfiguration
+    /// The realtime configuration.
+    nonisolated let configuration: RealtimeConfiguration
 
     // MARK: - Dependencies
 
@@ -70,7 +70,7 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
         options: RealtimeConfiguration,
         components: XmaxRealtimeComponents
     ) {
-        self.options = options
+        self.configuration = options
         self.lifecycleManager = components.lifecycleManager
         self.connectionManager = components.connectionManager
         self.generationManager = components.generationManager
@@ -434,8 +434,8 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
     func updateCameraFormat(
         videoFormat: RealtimeCameraRatio
     ) async throws {
-        try await updateCameraFormat { [options] current in
-            let target = try options.model.resolveCameraFormat(videoFormat)
+        try await updateCameraFormat { [configuration] current in
+            let target = try configuration.model.resolveCameraFormat(videoFormat)
             return current.resized(width: target.width, height: target.height)
         }
     }
@@ -935,7 +935,9 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
                 try streamController.unpublishLocalStream()
                 if streamController.qualityConfiguration?.baseline != videoFormat {
                     _ = try await connectionManager.prepareQuality(
-                        baseline: videoFormat, options: options, ensureCurrent: { try token.ensureCurrent() }
+                        baseline: videoFormat,
+                        options: configuration,
+                        ensureCurrent: { try token.ensureCurrent() }
                     )
                 }
                 do {
@@ -971,7 +973,7 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
 
             await connectionManager.completeInitialQuality()
 
-            if options.isAdaptiveQualityEnabled {
+            if configuration.isAdaptiveQualityEnabled {
                 streamController.setAdaptiveQualityListener { [weak self] quality, time in
                     Task {
                         await self?.adaptQuality(
@@ -1124,7 +1126,7 @@ private extension XmaxRealtimeManager {
         )
         let targetSize = try await connectionManager.prepareQuality(
             baseline: videoFormat,
-            options: options,
+            options: configuration,
             ensureCurrent: {
                 try token.ensureCurrent()
             }
@@ -1135,7 +1137,7 @@ private extension XmaxRealtimeManager {
         try token.ensureCurrent()
 
         let remoteStream = try await connectionManager.connect(
-            modelID: options.requestedModelID,
+            modelID: configuration.requestedModelID,
             videoFormat: videoFormat,
             targetSize: targetSize,
             includeLocalAudio: await mediaController.hasAudio,

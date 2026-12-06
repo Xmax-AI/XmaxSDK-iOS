@@ -1126,7 +1126,7 @@ final class RealtimeViewController: UIViewController, UIGestureRecognizerDelegat
             message: nil,
             preferredStyle: .actionSheet
         )
-        let ratios = realtimeManager.options.model.supportedVideoFormats.compactMap(RealtimePreferences.cameraRatio(for:))
+        let ratios = realtimeManager.configuration.model.supportedVideoFormats.compactMap(RealtimePreferences.cameraRatio(for:))
         for ratio in ratios {
             let title = RealtimePreferences.cameraAspectRatioLabel(for: ratio) + (current == ratio ? " ✓" : "")
             menu.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
@@ -1206,7 +1206,7 @@ final class RealtimeViewController: UIViewController, UIGestureRecognizerDelegat
         case let .externalVideo(fileURL):
             let source = try await RealtimeFileVideoSource.make(
                 fileURL: fileURL,
-                frameRate: realtimeManager.options.model.defaultFrameRate
+                frameRate: realtimeManager.configuration.model.defaultFrameRate
             )
             let stream = try await realtimeManager.createExternalVideoStream(source: source)
             if source.hasAudio {

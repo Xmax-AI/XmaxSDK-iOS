@@ -41,8 +41,8 @@ final class XmaxPublicAPITests: XCTestCase {
             )
         )
 
-        XCTAssertEqual(manager.options.model, .x2_1)
-        XCTAssertTrue(manager.options.isFrameInterpolationEnabled)
+        XCTAssertEqual(manager.configuration.model, .x2_1)
+        XCTAssertTrue(manager.configuration.isFrameInterpolationEnabled)
     }
 
     @MainActor

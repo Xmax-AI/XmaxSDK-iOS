@@ -1022,7 +1022,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         let switchedStream = try await manager.toggleCamera()
         try await manager.stopLocalCameraStream()
 
-        XCTAssertEqual(manager.options.model, .x2_1)
+        XCTAssertEqual(manager.configuration.model, .x2_1)
         XCTAssertTrue(stream.videoTrack === switchedStream.videoTrack)
         XCTAssertEqual(switchedStream.videoTrack?.position, .back)
         XCTAssertEqual(components.rtcManager.calls.first, .initialize)
