@@ -96,7 +96,7 @@ final class RealtimeSessionController: ObservableObject {
             )
         )
         realtimeManager = client.createRealtimeManager(
-            options: RealtimeConfiguration(
+            configuration: RealtimeConfiguration(
                 model: RealtimePreferences.selectedModel,
                 isFrameInterpolationEnabled: initialFrameInterpolationEnabled
             )

@@ -268,7 +268,7 @@ let client = XmaxClient(
 )
 
 let realtime = client.createRealtimeManager(
-    options: RealtimeConfiguration(model: .x2_1)
+    configuration: RealtimeConfiguration(model: .x2_1)
 )
 
 guard await AVCaptureDevice.requestAccess(for: .video) else { return }

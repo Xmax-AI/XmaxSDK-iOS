@@ -37,13 +37,13 @@ final class XmaxClientTests: XCTestCase {
         let client = XmaxClient(
             configuration: XmaxConfiguration(apiKey: "test-key")
         )
-        let options = RealtimeConfiguration(model: .x2_1)
+        let configuration = RealtimeConfiguration(model: .x2_1)
 
         let manager: any XmaxRealtimeManaging = client.createRealtimeManager(
-            options: options
+            configuration: configuration
         )
 
-        XCTAssertEqual(manager.configuration, options)
+        XCTAssertEqual(manager.configuration, configuration)
     }
 
     @MainActor
@@ -53,7 +53,7 @@ final class XmaxClientTests: XCTestCase {
         )
 
         let manager = client.createRealtimeManager(
-            options: RealtimeConfiguration(model: .x2_1)
+            configuration: RealtimeConfiguration(model: .x2_1)
         )
 
         XCTAssertEqual(manager.configuration.model, .x2_1)

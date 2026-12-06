@@ -35,7 +35,7 @@ final class XmaxPublicAPITests: XCTestCase {
         )
 
         let manager: any XmaxRealtimeManaging = client.createRealtimeManager(
-            options: RealtimeConfiguration(
+            configuration: RealtimeConfiguration(
                 model: .x2_1,
                 isFrameInterpolationEnabled: true
             )
@@ -48,7 +48,7 @@ final class XmaxPublicAPITests: XCTestCase {
     @MainActor
     func testPublicMediaListenersAreAvailable() async throws {
         let manager = XmaxClient(configuration: XmaxConfiguration(apiKey: "test-key"))
-            .createRealtimeManager(options: RealtimeConfiguration(model: .x2_1))
+            .createRealtimeManager(configuration: RealtimeConfiguration(model: .x2_1))
         let listener: RealtimeMediaFrameListener = { event in
             _ = event.streamID
             _ = event.isDiscontinuous

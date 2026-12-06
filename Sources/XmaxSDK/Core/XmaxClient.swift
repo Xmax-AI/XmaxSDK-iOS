@@ -74,16 +74,16 @@ public final class XmaxClient: Sendable {
     ///
     /// API credentials are validated when connecting, not during manager creation or local preview.
     ///
-    /// - Parameter options: The model, frame interpolation, and adaptive quality settings.
+    /// - Parameter configuration: The realtime model and settings.
     @MainActor
     public func createRealtimeManager(
-        options: RealtimeConfiguration
+        configuration: RealtimeConfiguration
     ) -> any XmaxRealtimeManaging {
         XmaxRealtimeManager(
-            options: options,
+            options: configuration,
             apiService: ApiService(
-                apiKey: configuration.apiKey,
-                baseURL: configuration.environment.realtimeApiBaseURL
+                apiKey: self.configuration.apiKey,
+                baseURL: self.configuration.environment.realtimeApiBaseURL
             )
         )
     }
