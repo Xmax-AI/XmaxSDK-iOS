@@ -475,42 +475,48 @@ public protocol XmaxRealtimeManaging: Sendable {
         unpublishStream: Bool
     ) async throws -> String?
 
-    /// Starts generation or updates conditions for the active task.
+    /// Starts generation or updates the active task.
     ///
-    /// A newer call to either overload replaces an unfinished generation request. The replaced call
-    /// ends with cancellation after required cleanup. Requests do not replace other operation kinds.
-    /// Disconnecting or closing cancels pending requests without restarting generation afterward.
-    /// The request has 30 seconds to confirm the first result frame or send an update to the active task.
-    /// The budget includes waiting for a previous request, connecting, and publishing local media.
-    /// If local media is unpublished, use the overload that accepts `localStream` to publish it again.
+    /// Requires an open RTC connection and a published local stream.
+    ///
+    /// See `startGeneration(localStream:context:faceRestoration:)` for automatic connection and
+    /// publication, as well as the shared completion, timeout, and cancellation rules.
     ///
     /// - Parameters:
-    ///   - context: The generation conditions. Required for the first request; `nil` reuses cached
-    ///     conditions thereafter.
-    ///   - faceRestoration: Whether to restore the original face. Sent with each request.
+    ///   - context: The generation conditions, or `nil` to reuse the last successful conditions on
+    ///     this connection. Supply conditions for the first request.
+    ///   - faceRestoration: Whether to restore the original face for this request.
     ///
-    /// - Throws: An error if conditions are invalid or generation startup or an update fails.
+    /// - Throws: An error if the connection, publication, or conditions are invalid, another
+    ///   operation conflicts, or the request fails or is cancelled.
     func startGeneration(
         context: RealtimeContext?,
         faceRestoration: Bool
     ) async throws
 
-    /// Connects the current local stream if needed and starts generation.
+    /// Starts generation with a local stream or updates the active task.
     ///
-    /// Local video file playback continues during connection and generation. An existing connection
-    /// is reused and the input is published again if needed. Bind the returned remote stream to a
-    /// realtime video view to display results.
-    /// This overload uses the same request-replacement behavior as `startGeneration(context:faceRestoration:)`.
-    /// It shares the same 30-second startup deadline.
+    /// Opens or reuses an RTC connection and publishes the local stream as needed.
+    /// Local video file playback continues during connection and generation.
+    ///
+    /// This call waits for the first result frame when starting a task. When updating a task, it
+    /// returns after sending the conditions. The 30-second deadline starts at the call and includes
+    /// time spent waiting for earlier cleanup, connecting, and publishing local media.
+    ///
+    /// A new generation request cancels an unfinished one and waits for its cleanup.
+    /// Disconnecting or closing cancels pending generation requests.
     ///
     /// - Parameters:
-    ///   - localStream: The active local media stream owned by this manager.
-    ///   - context: The generation conditions. Required for the first request.
-    ///   - faceRestoration: Whether to restore the original face. Sent with each request.
+    ///   - localStream: The active local stream created by this manager.
+    ///   - context: The generation conditions, or `nil` to reuse the last successful conditions on
+    ///     this connection. Supply conditions for the first request.
+    ///   - faceRestoration: Whether to restore the original face for this request.
     ///
-    /// - Returns: The remote media stream for the current RTC connection.
+    /// - Returns: The current connection's remote stream. Bind its `videoTrack` to a realtime
+    ///   video view to display results.
     ///
-    /// - Throws: An error if the local stream is invalid or connection or generation startup fails.
+    /// - Throws: An error if the local stream or conditions are invalid, another operation conflicts,
+    ///   the request is cancelled or times out, or connection, publication, or generation fails.
     func startGeneration(
         localStream: RealtimeMediaStream,
         context: RealtimeContext?,

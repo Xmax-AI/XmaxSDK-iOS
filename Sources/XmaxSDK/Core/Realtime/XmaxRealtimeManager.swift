@@ -794,14 +794,7 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
         try await lifecycleManager.stopGeneration(unpublishStream: unpublishStream)
     }
 
-    /// Starts generation or updates conditions for the active task.
-    ///
-    /// - Parameters:
-    ///   - context: The generation conditions. Required for the first request; `nil` reuses cached
-    ///     conditions thereafter.
-    ///   - faceRestoration: Whether to restore the original face.
-    ///
-    /// - Throws: An error if conditions are invalid or generation startup or an update fails.
+    /// Runs a generation request using the current local publication.
     func startGeneration(
         context: RealtimeContext?,
         faceRestoration: Bool = false
@@ -815,19 +808,7 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
         }
     }
 
-    /// Connects the current local stream if needed and starts generation.
-    ///
-    /// Local video file playback continues during connection and generation. An existing connection
-    /// is reused. Bind the returned remote stream to a realtime video view to display results.
-    ///
-    /// - Parameters:
-    ///   - localStream: The active local media stream owned by this manager.
-    ///   - context: The generation conditions. Required for the first request.
-    ///   - faceRestoration: Whether to restore the original face.
-    ///
-    /// - Returns: The remote media stream for the current RTC connection.
-    ///
-    /// - Throws: An error if the local stream is invalid or connection or generation startup fails.
+    /// Runs a generation request, connecting and publishing the local stream as needed.
     func startGeneration(
         localStream: RealtimeMediaStream,
         context: RealtimeContext?,
