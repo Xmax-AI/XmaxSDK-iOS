@@ -14,6 +14,10 @@ import UIKit
 #endif
 
 /// An interface for local media, realtime connections, and video generation.
+///
+/// While connected without an active generation, create a local stream to replace the input.
+/// Pass the new stream to `startGeneration(localStream:context:faceRestoration:)` to start in the
+/// same room.
 public protocol XmaxRealtimeManaging: Sendable {
 
     /// The realtime configuration.
@@ -240,9 +244,8 @@ public protocol XmaxRealtimeManaging: Sendable {
 
     /// Creates a local camera stream and waits for its first captured frame.
     ///
-    /// Request camera and any required microphone permissions before calling. Attach the returned
-    /// track to a preview view to reach `ready`. A connected room without a generation task can
-    /// replace its local input and publish it through `startGeneration(localStream:)`.
+    /// Request camera and any required microphone permissions before calling. To reach `ready`
+    /// while disconnected, attach the returned track to a preview view.
     ///
     /// - Parameters:
     ///   - videoFormat: The model-supported format with a frame rate in `1...30` fps.
@@ -392,7 +395,7 @@ public protocol XmaxRealtimeManaging: Sendable {
     /// Sources declaring `hasAudio` can submit PCM for RTC upload. XmaxSDK doesn't request
     /// microphone permission or play submitted audio locally.
     ///
-    /// The state becomes `ready` when binding completes, without waiting for a frame. Disconnection
+    /// While disconnected, the state becomes `ready` when binding completes. Disconnection
     /// preserves frame delivery and preview. `stopExternalVideoStream()` and `close()` unbind the
     /// source without taking ownership of its capture resources.
     ///
@@ -400,7 +403,7 @@ public protocol XmaxRealtimeManaging: Sendable {
     ///
     /// - Returns: A local stream for an `XmaxRealtimeVideoView` or realtime generation.
     ///
-    /// - Throws: An error if the format is invalid, a stream already exists, an operation
+    /// - Throws: An error if the format is invalid, an input cannot be replaced, an operation
     ///   conflicts, or source binding fails.
     func createExternalVideoStream(
         source: any RealtimeExternalVideoSource

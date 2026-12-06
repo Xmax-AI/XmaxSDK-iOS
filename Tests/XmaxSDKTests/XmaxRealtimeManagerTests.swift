@@ -1775,6 +1775,179 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         }
     }
 
+    /// Publishes each replacement in the retained RTC room with its own media format and audio.
+    func testStoppedGenerationCanReplaceAnyInputInTheSameRoom() async throws {
+        for source in RealtimeMediaSource.allCases {
+            try await assertRestartAfterReplacingInput(with: source)
+        }
+    }
+
+    /// Keeps the room available for a retry when the new source fails to start.
+    func testFailedInputReplacementCanBeRetriedInTheSameRoom() async throws {
+        let components = makeComponents()
+        let manager: any XmaxRealtimeManaging = components.manager
+        let first = try await manager.createExternalVideoStream(source: RealtimeExternalVideoSourceStub())
+        _ = try await manager.connect(localStream: first)
+        let connectedState = await manager.currentState
+        let failure = XmaxError(code: .mediaError, message: "Source startup failed")
+        let failingSource = RealtimeExternalVideoSourceStub()
+        failingSource.startHandler = { throw failure }
+
+        do {
+            _ = try await manager.createExternalVideoStream(source: failingSource)
+            XCTFail("Expected the replacement to fail")
+        } catch {
+            XCTAssertEqual(error as? XmaxError, failure)
+        }
+
+        let stateAfterFailure = await manager.currentState
+        XCTAssertEqual(stateAfterFailure, connectedState)
+        XCTAssertNil(failingSource.sink)
+        XCTAssertFalse(components.rtcManager.calls.contains(.leaveRoom))
+        XCTAssertFalse(components.rtcManager.calls.contains(.destroy))
+
+        let next = try await manager.createLocalImageStream(imageData: Data([1]))
+        let activeTrack = await components.mediaController.currentTrack
+        XCTAssertTrue(activeTrack === next.videoTrack)
+        let stateAfterRetry = await manager.currentState
+        XCTAssertEqual(stateAfterRetry, connectedState)
+        XCTAssertEqual(components.rtcManager.calls.filter { $0 == .initialize }.count, 1)
+        await manager.close()
+    }
+
+    /// Prevents a pending input replacement from restoring a disconnected room.
+    func testDisconnectCancelsPendingInputReplacement() async throws {
+        let components = makeComponents()
+        let manager: any XmaxRealtimeManaging = components.manager
+        let first = try await manager.createExternalVideoStream(source: RealtimeExternalVideoSourceStub())
+        _ = try await manager.connect(localStream: first)
+        let source = RealtimeExternalVideoSourceStub()
+        source.startHandler = { try await Task.sleep(nanoseconds: 3_000_000_000) }
+        let replacing = Task { try await manager.createExternalVideoStream(source: source) }
+        for _ in 0..<1000 {
+            if source.sink != nil { break }
+            try await Task.sleep(nanoseconds: 1_000_000)
+        }
+        let sink = try XCTUnwrap(source.sink)
+
+        await manager.disconnect()
+
+        do {
+            _ = try await replacing.value
+            XCTFail("Expected the input replacement to be cancelled")
+        } catch {
+            XCTAssertEqual((error as? XmaxError)?.code, .cancelled)
+        }
+        let state = await manager.currentState
+        XCTAssertEqual(state.connectionState, .idle)
+        XCTAssertFalse(sink.isRequestingFrames)
+        XCTAssertEqual(source.stopCount, 1)
+        XCTAssertTrue(components.rtcManager.calls.contains(.leaveRoom))
+        XCTAssertEqual(components.rtcManager.calls.filter { $0 == .destroy }.count, 1)
+        await manager.close()
+    }
+
+    /// Verifies that switching input preserves the room and refreshes the requested output format.
+    private func assertRestartAfterReplacingInput(
+        with source: RealtimeMediaSource
+    ) async throws {
+        let components = makeComponents(
+            imageVideoFormat: RealtimeVideoFormat(
+                width: 832,
+                height: 1472,
+                fps: 30
+            )
+        )
+        let manager: any XmaxRealtimeManaging = components.manager
+        let rtc = components.rtcManager
+        let firstSource = RealtimeExternalVideoSourceStub(hasAudio: source == .image)
+        let first = try await manager.createExternalVideoStream(source: firstSource)
+        let bot = RemoteStream(
+            roomID: "room-id",
+            userID: "bot-user"
+        )
+        let initial = Task {
+            try await manager.startGeneration(
+                localStream: first,
+                context: RealtimeContext(prompt: "first input")
+            )
+        }
+        await waitForEvent("start", rtcManager: rtc)
+        rtc.emitRemoteVideoAvailable(stream: bot)
+        await waitForRemoteFrameListener(rtcManager: rtc)
+        try rtc.emitRemoteVideoFrame()
+        let originalRemote = try await initial.value
+        let initialState = await manager.currentState
+        let taskID = try XCTUnwrap(initialState.taskID)
+
+        let stopped = try await manager.stopGeneration(unpublishStream: source != .image)
+        XCTAssertEqual(stopped, taskID)
+
+        let next: RealtimeMediaStream
+        switch source {
+        case .camera:
+            next = try await manager.createLocalCameraStream()
+        case .image:
+            _ = try await manager.createLocalImageStream(imageData: Data([1]))
+            next = try await manager.createLocalImageStream(fileURL: URL(fileURLWithPath: "/tmp/next.png"))
+            XCTAssertTrue(rtc.calls.contains(.unpublishLocalAudio))
+        case .video:
+            next = try await manager.createLocalVideoStream(fileURL: URL(fileURLWithPath: "/tmp/next.mp4"))
+        case .external:
+            let nextSource = RealtimeExternalVideoSourceStub(
+                videoFormat: RealtimeVideoFormat(
+                    width: 720,
+                    height: 1280,
+                    fps: 30
+                ),
+                hasAudio: true
+            )
+            next = try await manager.createExternalVideoStream(source: nextSource)
+        }
+
+        let reboundState = await manager.currentState
+        XCTAssertEqual(reboundState.connectionState, .connected)
+        XCTAssertEqual(reboundState.sessionID, initialState.sessionID)
+        XCTAssertEqual(firstSource.stopCount, 1)
+        XCTAssertNil(firstSource.sink)
+        let format = try XCTUnwrap(next.videoTrack?.videoFormat)
+        XCTAssertNotEqual(format, first.videoTrack?.videoFormat)
+
+        let restart = Task {
+            try await manager.startGeneration(
+                localStream: next,
+                context: RealtimeContext(prompt: "next input")
+            )
+        }
+        rtc.emitRoomMessage(
+            sender: bot.userID,
+            message: #"{"event":"video_stopped","uid":"\#(taskID)"}"#
+        )
+        await waitForEventCount("start", count: 2, rtcManager: rtc)
+        rtc.emitRemoteVideoAvailable(stream: bot)
+        await waitForRemoteFrameListener(rtcManager: rtc)
+        try rtc.emitRemoteVideoFrame()
+        let remote = try await restart.value
+        let restarted = await manager.currentState
+        XCTAssertEqual(restarted.sessionID, initialState.sessionID)
+        XCTAssertNotEqual(restarted.taskID, taskID)
+        XCTAssertTrue(remote.videoTrack === originalRemote.videoTrack)
+        let startEvent = try XCTUnwrap(decodedEvents(rtc).last { $0["event"] as? String == "start" })
+        let params = try XCTUnwrap(startEvent["params"] as? [String: Any])
+        let target = try XCTUnwrap(params["target_size"] as? [Int])
+        let targetWidth = try XCTUnwrap(target.first)
+        let targetHeight = try XCTUnwrap(target.last)
+        XCTAssertEqual(targetWidth < targetHeight, format.width < format.height)
+        let encoding = try XCTUnwrap(rtc.encodingConfigurations.last)
+        XCTAssertEqual(encoding.width < encoding.height, format.width < format.height)
+        XCTAssertEqual(rtc.calls.filter { $0 == .publishLocalVideo }.count, 2)
+        XCTAssertEqual(rtc.calls.filter { $0 == .publishLocalAudio }.count, source == .camera ? 0 : 1)
+        XCTAssertEqual(rtc.calls.filter { $0 == .initialize }.count, 1)
+        XCTAssertFalse(rtc.calls.contains(.leaveRoom))
+        XCTAssertFalse(rtc.calls.contains(.destroy))
+        await manager.close()
+    }
+
     func testStopGenerationCanKeepPublicationForContextOnlyRestart() async throws {
         let components = makeComponents()
         let manager: any XmaxRealtimeManaging = components.manager

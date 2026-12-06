@@ -114,39 +114,42 @@ protocol MediaControlling: Actor, InteractionControlling {
     ///
     /// - Parameters:
     ///   - imageData: Encoded image data, such as PNG or JPEG.
+    ///   - replacingExistingSource: Whether to replace the input in the connected room.
     ///
     /// - Returns: The local track continuously delivering image frames.
     ///
-    /// - Throws: An error if image data, media preparation, or external video startup fails; an
-    ///   existing active media source also prevents creation.
+    /// - Throws: An error if image data is invalid, a source cannot be replaced, or preparation fails.
     func createLocalImageStream(
-        imageData: Data
+        imageData: Data,
+        replacingExistingSource: Bool
     ) async throws -> RealtimeMediaStream
 
     /// Creates a local stream from a decoded image.
     ///
     /// - Parameters:
     ///   - decodedImage: The orientation-corrected decoded image.
+    ///   - replacingExistingSource: Whether to replace the input in the connected room.
     ///
     /// - Returns: The local track continuously delivering image frames.
     ///
-    /// - Throws: An error if image processing, media preparation, or external video startup fails;
-    ///   an existing active media source also prevents creation.
+    /// - Throws: An error if a source cannot be replaced or image preparation fails.
     func createLocalImageStream(
-        decodedImage: any DecodedImage
+        decodedImage: any DecodedImage,
+        replacingExistingSource: Bool
     ) async throws -> RealtimeMediaStream
 
     /// Creates a local stream from an image file.
     ///
     /// - Parameters:
     ///   - fileURL: The URL of a readable local image file.
+    ///   - replacingExistingSource: Whether to replace the input in the connected room.
     ///
     /// - Returns: The local track continuously delivering image frames.
     ///
-    /// - Throws: An error if file reading, image decoding, media preparation, or external video
-    ///   startup fails; an existing active media source also prevents creation.
+    /// - Throws: An error if a source cannot be replaced or the image cannot be prepared.
     func createLocalImageStream(
-        fileURL: URL
+        fileURL: URL,
+        replacingExistingSource: Bool
     ) async throws -> RealtimeMediaStream
 
     /// Stops the image stream and releases frame delivery, preview, and RTC resources; other input
@@ -157,13 +160,14 @@ protocol MediaControlling: Actor, InteractionControlling {
     ///
     /// - Parameters:
     ///   - fileURL: The URL of a readable local video file.
+    ///   - replacingExistingSource: Whether to replace the input in the connected room.
     ///
     /// - Returns: The local media stream looping the video file.
     ///
-    /// - Throws: An error if file reading, media preparation, or external source startup fails; an
-    ///   existing active media source also prevents creation.
+    /// - Throws: An error if a source cannot be replaced or playback cannot start.
     func createLocalVideoStream(
-        fileURL: URL
+        fileURL: URL,
+        replacingExistingSource: Bool
     ) async throws -> RealtimeMediaStream
 
     /// Stops video file playback and releases preview and RTC resources; other input sources are
@@ -172,21 +176,26 @@ protocol MediaControlling: Actor, InteractionControlling {
 
     /// Binds an external video source for preview.
     ///
-    /// - Parameter source: The video source owned by your app.
+    /// - Parameters:
+    ///   - source: The video source owned by your app.
+    ///   - replacingExistingSource: Whether the old input can be stopped while retaining the engine.
     ///
     /// - Returns: The local media stream for preview and generation.
     ///
-    /// - Throws: An error if a source exists, the format is invalid, or binding fails.
+    /// - Throws: An error if an input cannot be replaced, the format is invalid, or binding fails.
     func createExternalVideoStream(
-        source: any RealtimeExternalVideoSource
+        source: any RealtimeExternalVideoSource,
+        replacingExistingSource: Bool
     ) async throws -> RealtimeMediaStream
 
     /// Unbinds external video and preview without releasing your app's capture resources.
     func stopExternalVideoStream() async
 
-    /// Stops local media and releases preview and the RTC engine; does nothing if no source is
-    /// active.
+    /// Stops local media and releases the RTC engine.
     func stopLocalStream() async
+
+    /// Releases the RTC engine retained by a failed input replacement.
+    func releaseRetainedEngine() async
 
     /// Mutes or restores local preview without changing playback timing or RTC audio.
     ///

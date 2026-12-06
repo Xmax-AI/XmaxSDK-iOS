@@ -23,6 +23,9 @@ actor XmaxRealtimeLifecycleManager {
         /// Creates, stops, or reconfigures local media.
         case media
 
+        /// Replaces the input of a connected, idle room.
+        case mediaReplacement
+
         /// Establishes a realtime connection.
         case connection
 
@@ -286,10 +289,15 @@ actor XmaxRealtimeLifecycleManager {
             throw error
         }
 
-        // An active generation request updates conditions using the shared configuration operation.
-        let operationKind: OperationKind =
-            kind == .generation && state.connectionState == .generating
-            ? .configuration : kind
+        let operationKind: OperationKind
+        switch (kind, state.connectionState) {
+        case (.generation, .generating):
+            operationKind = .configuration
+        case (.media, .connected):
+            operationKind = .mediaReplacement
+        default:
+            operationKind = kind
+        }
         if let startup = request?.startup {
             if operationKind == .configuration {
                 startup.markConditionUpdate()

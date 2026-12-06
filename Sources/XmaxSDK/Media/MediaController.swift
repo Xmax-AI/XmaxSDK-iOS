@@ -38,6 +38,9 @@ actor MediaController: MediaControlling {
     /// The active media source and its validity.
     private var activeSource: ActiveLocalMediaSource?
 
+    /// Whether a failed replacement left the RTC engine held by the room alone.
+    private var hasRetainedEngine = false
+
     /// The pending media creation operation.
     private var mediaOperation: LocalMediaOperation?
 
@@ -258,17 +261,22 @@ actor MediaController: MediaControlling {
 
     /// Creates a local image stream from encoded data.
     ///
-    /// - Parameter imageData: Encoded image data, such as PNG or JPEG.
+    /// - Parameters:
+    ///   - imageData: Encoded image data, such as PNG or JPEG.
+    ///   - replacingExistingSource: Whether to replace the input in the connected room.
     ///
     /// - Returns: The local track continuously delivering image frames.
     ///
-    /// - Throws: An error if image data, media preparation, or external video startup fails; an
-    ///   existing active media source also prevents creation.
+    /// - Throws: An error if image data is invalid, a source cannot be replaced, or preparation fails.
     func createLocalImageStream(
-        imageData: Data
+        imageData: Data,
+        replacingExistingSource: Bool = false
     ) async throws -> RealtimeMediaStream {
         let imageController = try requiredImageController()
-        return try await createSource(kind: .image) {
+        return try await createSource(
+            kind: .image,
+            replacingExistingSource: replacingExistingSource
+        ) {
             try await imageController.createLocalImageStream(
                 imageData: imageData
             )
@@ -277,17 +285,22 @@ actor MediaController: MediaControlling {
 
     /// Creates a local stream from a decoded image.
     ///
-    /// - Parameter decodedImage: The orientation-corrected decoded image.
+    /// - Parameters:
+    ///   - decodedImage: The orientation-corrected image.
+    ///   - replacingExistingSource: Whether to replace the input in the connected room.
     ///
     /// - Returns: The local track continuously delivering image frames.
     ///
-    /// - Throws: An error if image processing, media preparation, or external video startup fails;
-    ///   an existing active media source also prevents creation.
+    /// - Throws: An error if a source cannot be replaced or image preparation fails.
     func createLocalImageStream(
-        decodedImage: any DecodedImage
+        decodedImage: any DecodedImage,
+        replacingExistingSource: Bool = false
     ) async throws -> RealtimeMediaStream {
         let imageController = try requiredImageController()
-        return try await createSource(kind: .image) {
+        return try await createSource(
+            kind: .image,
+            replacingExistingSource: replacingExistingSource
+        ) {
             try await imageController.createLocalImageStream(
                 decodedImage: decodedImage
             )
@@ -296,17 +309,22 @@ actor MediaController: MediaControlling {
 
     /// Creates a local stream from an image file.
     ///
-    /// - Parameter fileURL: The URL of a readable local image file.
+    /// - Parameters:
+    ///   - fileURL: The URL of a readable local image file.
+    ///   - replacingExistingSource: Whether to replace the input in the connected room.
     ///
     /// - Returns: The local track continuously delivering image frames.
     ///
-    /// - Throws: An error if file reading, image decoding, media preparation, or external video
-    ///   startup fails; an existing active media source also prevents creation.
+    /// - Throws: An error if a source cannot be replaced or the image cannot be prepared.
     func createLocalImageStream(
-        fileURL: URL
+        fileURL: URL,
+        replacingExistingSource: Bool = false
     ) async throws -> RealtimeMediaStream {
         let imageController = try requiredImageController()
-        return try await createSource(kind: .image) {
+        return try await createSource(
+            kind: .image,
+            replacingExistingSource: replacingExistingSource
+        ) {
             try await imageController.createLocalImageStream(
                 fileURL: fileURL
             )
@@ -315,17 +333,22 @@ actor MediaController: MediaControlling {
 
     /// Creates a local stream from a video file.
     ///
-    /// - Parameter fileURL: The URL of a readable local video file.
+    /// - Parameters:
+    ///   - fileURL: The URL of a readable local video file.
+    ///   - replacingExistingSource: Whether to replace the input in the connected room.
     ///
     /// - Returns: The local media stream looping the video file.
     ///
-    /// - Throws: An error if file reading, media preparation, or external source startup fails; an
-    ///   existing active media source also prevents creation.
+    /// - Throws: An error if a source cannot be replaced or playback cannot start.
     func createLocalVideoStream(
-        fileURL: URL
+        fileURL: URL,
+        replacingExistingSource: Bool = false
     ) async throws -> RealtimeMediaStream {
         let videoController = try requiredVideoController()
-        return try await createSource(kind: .video) {
+        return try await createSource(
+            kind: .video,
+            replacingExistingSource: replacingExistingSource
+        ) {
             try await videoController.createLocalVideoStream(
                 fileURL: fileURL
             )
@@ -352,13 +375,16 @@ actor MediaController: MediaControlling {
 
     /// Binds an external source as a local video stream.
     ///
-    /// - Parameter source: The video source owned by your app.
+    /// - Parameters:
+    ///   - source: The video source owned by your app.
+    ///   - replacingExistingSource: Whether the old input can be stopped while retaining the engine.
     ///
     /// - Returns: The local external video stream.
     ///
-    /// - Throws: An error if a source exists, a component is unavailable, or binding fails.
+    /// - Throws: An error if an input cannot be replaced, a component is unavailable, or binding fails.
     func createExternalVideoStream(
-        source: any RealtimeExternalVideoSource
+        source: any RealtimeExternalVideoSource,
+        replacingExistingSource: Bool
     ) async throws -> RealtimeMediaStream {
         guard let externalController else {
             throw XmaxError(
@@ -366,7 +392,7 @@ actor MediaController: MediaControlling {
                 message: "External video media is unavailable"
             )
         }
-        return try await createSource(kind: .external) {
+        return try await createSource(kind: .external, replacingExistingSource: replacingExistingSource) {
             try await externalController.createExternalVideoStream(source: source)
         }
     }
@@ -376,13 +402,21 @@ actor MediaController: MediaControlling {
         await stopSource(ifKindIs: .external)
     }
 
-    /// Stops local media and releases preview and the RTC engine; does nothing if no source is
-    /// active.
+    /// Stops local media and releases the RTC engine.
     func stopLocalStream() async {
         guard let activeSource else {
+            await releaseRetainedEngine()
             return
         }
         await stopSource(ifKindIs: activeSource.kind)
+    }
+
+    /// Releases the RTC engine retained by a failed replacement.
+    func releaseRetainedEngine() async {
+        guard hasRetainedEngine else { return }
+
+        hasRetainedEngine = false
+        await rtcManager.destroy()
     }
 
     /// Mutes or restores local preview without changing playback timing or RTC audio.
@@ -563,7 +597,7 @@ private extension MediaController {
     ///   cancelled.
     func createSource(
         kind: LocalMediaKind,
-        replacingExistingSource: Bool = false,
+        replacingExistingSource: Bool,
         operation body:
             @escaping @Sendable () async throws ->
             RealtimeMediaStream
@@ -577,6 +611,7 @@ private extension MediaController {
 
         let previousKind = activeSource?.kind
         let sourceID = UUID()
+        hasRetainedEngine = false
         activeSource = ActiveLocalMediaSource(
             id: sourceID,
             kind: kind
@@ -584,7 +619,7 @@ private extension MediaController {
         let operation = makeMediaOperation(sourceID: sourceID) {
             if let previousKind {
                 await self.stopSource(kind: previousKind)
-            } else {
+            } else if !replacingExistingSource {
                 try await self.rtcManager.initialize()
             }
             try Task.checkCancellation()
@@ -604,7 +639,11 @@ private extension MediaController {
         } catch {
             clearMediaOperation(id: operation.id)
             if activeSource?.id == sourceID, stopOperation?.sourceID != sourceID {
-                await rtcManager.destroy()
+                if replacingExistingSource {
+                    hasRetainedEngine = true
+                } else {
+                    await rtcManager.destroy()
+                }
                 activeSource = nil
             }
             throw XmaxError.from(error)

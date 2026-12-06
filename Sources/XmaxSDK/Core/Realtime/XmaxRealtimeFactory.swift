@@ -286,6 +286,7 @@ enum XmaxRealtimeFactory {
                 if scope == .all {
                     await mediaController.stopLocalStream()
                 } else {
+                    await mediaController.releaseRetainedEngine()
                     await mediaController.setLocalAudioPreviewMuted(false)
                     do {
                         try await mediaController.updateCameraOrientation()

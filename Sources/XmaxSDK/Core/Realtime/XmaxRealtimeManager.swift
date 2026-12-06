@@ -601,8 +601,11 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
     func createLocalImageStream(
         imageData: Data
     ) async throws -> RealtimeMediaStream {
-        try await createLocalMediaStream(source: .image) { [self] token, _ in
-            let stream = try await mediaController.createLocalImageStream(imageData: imageData)
+        try await createLocalMediaStream(source: .image) { [self] token, replacingInput in
+            let stream = try await mediaController.createLocalImageStream(
+                imageData: imageData,
+                replacingExistingSource: replacingInput
+            )
             try token.ensureCurrent()
             return stream
         }
@@ -641,8 +644,11 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
     func createLocalImageStream(
         decodedImage: any DecodedImage
     ) async throws -> RealtimeMediaStream {
-        try await createLocalMediaStream(source: .image) { [self] token, _ in
-            let stream = try await mediaController.createLocalImageStream(decodedImage: decodedImage)
+        try await createLocalMediaStream(source: .image) { [self] token, replacingInput in
+            let stream = try await mediaController.createLocalImageStream(
+                decodedImage: decodedImage,
+                replacingExistingSource: replacingInput
+            )
             try token.ensureCurrent()
             return stream
         }
@@ -662,8 +668,11 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
     func createLocalImageStream(
         fileURL: URL
     ) async throws -> RealtimeMediaStream {
-        try await createLocalMediaStream(source: .image) { [self] token, _ in
-            let stream = try await mediaController.createLocalImageStream(fileURL: fileURL)
+        try await createLocalMediaStream(source: .image) { [self] token, replacingInput in
+            let stream = try await mediaController.createLocalImageStream(
+                fileURL: fileURL,
+                replacingExistingSource: replacingInput
+            )
             try token.ensureCurrent()
             return stream
         }
@@ -693,8 +702,11 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
     func createLocalVideoStream(
         fileURL: URL
     ) async throws -> RealtimeMediaStream {
-        try await createLocalMediaStream(source: .video) { [self] token, _ in
-            let stream = try await mediaController.createLocalVideoStream(fileURL: fileURL)
+        try await createLocalMediaStream(source: .video) { [self] token, replacingInput in
+            let stream = try await mediaController.createLocalVideoStream(
+                fileURL: fileURL,
+                replacingExistingSource: replacingInput
+            )
             try token.ensureCurrent()
             return stream
         }
@@ -721,8 +733,11 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
     func createExternalVideoStream(
         source: any RealtimeExternalVideoSource
     ) async throws -> RealtimeMediaStream {
-        try await createLocalMediaStream(source: .external) { [self] token, _ in
-            let stream = try await mediaController.createExternalVideoStream(source: source)
+        try await createLocalMediaStream(source: .external) { [self] token, replacingInput in
+            let stream = try await mediaController.createExternalVideoStream(
+                source: source,
+                replacingExistingSource: replacingInput
+            )
             try token.ensureCurrent()
             return stream
         }
@@ -933,11 +948,15 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
             try token.ensureCurrent()
             if needsPublication {
                 try streamController.unpublishLocalStream()
-                if streamController.qualityConfiguration?.baseline != videoFormat {
-                    _ = try await connectionManager.prepareQuality(
+                if streamController.qualityConfiguration?.baseline != videoFormat,
+                    let targetSize = try await connectionManager.prepareQuality(
                         baseline: videoFormat,
                         options: configuration,
                         ensureCurrent: { try token.ensureCurrent() }
+                    ) {
+                    await connectionManager.updateTargetSize(
+                        targetSize,
+                        videoFormat: videoFormat
                     )
                 }
                 do {
@@ -1186,16 +1205,15 @@ private extension XmaxRealtimeManager {
 
     /// Prepares a local stream for preview and generation.
     ///
-    /// Camera readiness is updated after the first valid preview frame.
+    /// Replaces the current input when the RTC room is idle.
     ///
     /// - Parameters:
     ///   - source: The kind of local media being created.
-    ///   - prepare: The asynchronous media creation operation receiving the current validity token.
+    ///   - prepare: Creates the input using the operation token and whether a room is retained.
     ///
     /// - Returns: The prepared local stream.
     ///
-    /// - Throws: An error if a local stream exists, realtime is connected, the operation is
-    ///   cancelled, or media preparation fails.
+    /// - Throws: An error if the current input cannot be replaced or media preparation fails.
     func createLocalMediaStream(
         source: RealtimeMediaSource,
         prepare: @escaping @Sendable (XmaxRealtimeLifecycleManager.Token, Bool) async throws -> RealtimeMediaStream
@@ -1203,7 +1221,7 @@ private extension XmaxRealtimeManager {
         return try await lifecycleManager.run(kind: .media) { [self] token in
             let current = await lifecycleManager.currentState
             let sessionID = await connectionManager.currentSessionID
-            let replacingInput = source == .camera && current.connectionState == .connected
+            let replacingInput = current.connectionState == .connected
                 && current.taskID == nil && !sessionID.isEmpty
             if !replacingInput {
                 try await ensureLocalMediaCanChange(
@@ -1219,7 +1237,6 @@ private extension XmaxRealtimeManager {
             try token.ensureCurrent()
             errorManager.invalidatePendingFailures()
             if replacingInput {
-                token.setFailureScope(.all)
                 try streamController.unpublishLocalStream()
             } else {
                 try await lifecycleManager.commit(RealtimeState(connectionState: .preparing), token: token)
@@ -1228,7 +1245,9 @@ private extension XmaxRealtimeManager {
 
             let stream = try await prepare(token, replacingInput)
             try token.ensureCurrent()
-            token.setFailureScope(.all)
+            if !replacingInput {
+                token.setFailureScope(.all)
+            }
 
             if let track = stream.videoTrack {
                 await MainActor.run {
@@ -1254,9 +1273,9 @@ private extension XmaxRealtimeManager {
             try token.ensureCurrent()
             try streamController.setRemoteAudioVolume(source == .video ? 1 : 0)
 
-            if replacingInput {
-                try await lifecycleManager.complete(current, token: token)
-            } else if source == .camera {
+            if replacingInput { return stream }
+
+            if source == .camera {
                 await mediaController.setCameraPreviewReadyHandler { [lifecycleManager] isCurrent in
                     Task {
                         await lifecycleManager.localPreviewDidBecomeReady(isCurrent: isCurrent)
