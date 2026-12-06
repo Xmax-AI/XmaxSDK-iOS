@@ -367,15 +367,11 @@ public protocol XmaxRealtimeManaging: Sendable {
 
     /// Creates a looping audio and video stream from a local video file.
     ///
-    /// Playback starts during stream creation. The stream retains the video's display aspect ratio
-    /// and uses the model's default frame rate. The generation canvas is resolved separately.
+    /// Uses the video's display aspect ratio and the model's default frame rate.
     ///
-    /// - Parameter fileURL: The local video file URL.
+    /// - Parameter fileURL: The URL of a readable local video file.
     ///
-    /// - Returns: A media stream containing the local file video track.
-    ///
-    /// - Throws: An error if configuration is invalid, an operation conflicts, or video processing
-    ///   fails.
+    /// - Throws: An error if a local stream already exists or playback cannot start.
     func createLocalVideoStream(
         fileURL: URL
     ) async throws -> RealtimeMediaStream
@@ -475,47 +471,35 @@ public protocol XmaxRealtimeManaging: Sendable {
         unpublishStream: Bool
     ) async throws -> String?
 
-    /// Starts generation or updates the active task.
+    /// Starts generation or updates the active task on an open RTC connection.
     ///
-    /// Requires an open RTC connection and a published local stream.
-    ///
-    /// See `startGeneration(localStream:context:faceRestoration:)` for automatic connection and
-    /// publication, as well as the shared completion, timeout, and cancellation rules.
+    /// Requires a published local stream. See `startGeneration(localStream:context:faceRestoration:)`
+    /// for request timing and cancellation.
     ///
     /// - Parameters:
-    ///   - context: The generation conditions, or `nil` to reuse the last successful conditions on
-    ///     this connection. Supply conditions for the first request.
-    ///   - faceRestoration: Whether to restore the original face for this request.
+    ///   - context: The generation conditions, or `nil` to reuse the last successful conditions.
+    ///   - faceRestoration: Whether to restore the original face.
     ///
-    /// - Throws: An error if the connection, publication, or conditions are invalid, another
-    ///   operation conflicts, or the request fails or is cancelled.
+    /// - Throws: An error if the connection or publication is missing or the request fails.
     func startGeneration(
         context: RealtimeContext?,
         faceRestoration: Bool
     ) async throws
 
-    /// Starts generation with a local stream or updates the active task.
+    /// Starts or updates generation, connecting and publishing local media as needed.
     ///
-    /// Opens or reuses an RTC connection and publishes the local stream as needed.
-    ///
-    /// This call waits for the first result frame when starting a task. When updating a task, it
-    /// returns after sending the conditions. The 30-second deadline starts at the call and includes
-    /// time spent waiting for earlier cleanup, connecting, and publishing local media.
-    ///
-    /// A new generation request cancels an unfinished one and waits for its cleanup.
-    /// Disconnecting or closing cancels pending generation requests.
+    /// Returns when a new task's first result frame is ready or an update has been sent.
+    /// The 30-second deadline starts at the call. A newer request cancels an unfinished one.
     ///
     /// - Parameters:
     ///   - localStream: The active local stream created by this manager.
-    ///   - context: The generation conditions, or `nil` to reuse the last successful conditions on
-    ///     this connection. Supply conditions for the first request.
-    ///   - faceRestoration: Whether to restore the original face for this request.
+    ///   - context: The generation conditions. Required for the first request on a connection.
+    ///     Use `nil` to reuse the last successful conditions.
+    ///   - faceRestoration: Whether to restore the original face.
     ///
-    /// - Returns: The current connection's remote stream. Bind its `videoTrack` to a realtime
-    ///   video view to display results.
+    /// - Returns: The current RTC connection's remote stream.
     ///
-    /// - Throws: An error if the local stream or conditions are invalid, another operation conflicts,
-    ///   the request is cancelled or times out, or connection, publication, or generation fails.
+    /// - Throws: An error if the input is invalid or connection or generation fails.
     func startGeneration(
         localStream: RealtimeMediaStream,
         context: RealtimeContext?,
