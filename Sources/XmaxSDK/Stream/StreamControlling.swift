@@ -13,9 +13,6 @@ import Foundation
 /// The transport interface used by Core.
 protocol StreamControlling: Sendable {
 
-    /// The most recently stopped task in the current RTC room.
-    var lastStoppedTaskID: String? { get }
-
     /// Registers a listener for decoded RTC room messages.
     func setRoomMessageListener(_ listener: RealtimeRoomMessageListener?) async
 

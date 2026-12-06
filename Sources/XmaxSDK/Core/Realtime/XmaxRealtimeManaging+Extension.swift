@@ -52,15 +52,16 @@ public extension XmaxRealtimeManaging {
     }
 
     /// Uses the default stop behavior for managers that only implement `stopGeneration()`.
-    @discardableResult
-    func stopGeneration(unpublishStream: Bool) async throws -> String? {
+    func stopGeneration(
+        unpublishStream: Bool
+    ) async throws {
         guard unpublishStream else {
             throw XmaxError(
                 code: .invalidConfiguration,
                 message: "This realtime manager cannot stop generation while keeping local publication"
             )
         }
-        return try await stopGeneration()
+        try await stopGeneration()
     }
 
     /// Starts or updates generation using cached conditions.

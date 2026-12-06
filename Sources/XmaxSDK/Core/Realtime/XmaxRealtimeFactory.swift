@@ -238,8 +238,7 @@ enum XmaxRealtimeFactory {
                     return XmaxRealtimeLifecycleManager.CleanupResult(
                         sessionID: await connectionManager.currentSessionID,
                         hasLocalMedia: await mediaController.currentTrack != nil,
-                        error: stopError,
-                        stoppedTaskID: streamController.lastStoppedTaskID
+                        error: stopError
                     )
                 }
 

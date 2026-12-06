@@ -75,10 +75,6 @@ final class StreamController: StreamControlling, RtcEventListener,
         }
     }
 
-    var lastStoppedTaskID: String? {
-        stateLock.withLock { state.lastStoppedTaskID }
-    }
-
     func setRoomMessageListener(_ listener: RealtimeRoomMessageListener?) async {
         await roomController.setRoomMessageListener(listener)
     }
@@ -772,7 +768,6 @@ final class StreamController: StreamControlling, RtcEventListener,
             stateLock.withLock {
                 state.generationTask = GenerationTask(id: taskID, localFrameStreamID: localFrameStreamID)
                 state.generationWaiter = waiter
-                state.lastStoppedTaskID = nil
             }
 
             if RealtimeStartup.current == nil {
@@ -853,9 +848,6 @@ final class StreamController: StreamControlling, RtcEventListener,
                 let waiter = state.generationWaiter
                 let remoteAudioUserIDs = state.subscribedRemoteAudioUserIDs
                 let resultUserID = state.generationTask?.resultUserID
-                if !currentTaskID.isEmpty {
-                    state.lastStoppedTaskID = currentTaskID
-                }
                 if resultUserID != nil {
                     state.remoteVideoSuspended = true
                 }
@@ -1150,9 +1142,6 @@ private extension StreamController {
 
         /// The submitted generation task.
         var generationTask: GenerationTask?
-
-        /// The last task removed from the current room, including interrupted startup.
-        var lastStoppedTaskID: String?
 
         /// The waiter for generation signaling and remote stream readiness.
         var generationWaiter: GenerationWaiter?

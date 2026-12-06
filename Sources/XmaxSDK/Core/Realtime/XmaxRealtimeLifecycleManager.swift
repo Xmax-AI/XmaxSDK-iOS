@@ -87,20 +87,15 @@ actor XmaxRealtimeLifecycleManager {
         /// An error encountered while stopping generation without leaving the room.
         let error: XmaxError?
 
-        /// The last generation task stopped in the retained room.
-        let stoppedTaskID: String?
-
         /// Creates a cleanup result.
         init(
             sessionID: String? = nil,
             hasLocalMedia: Bool = false,
-            error: XmaxError? = nil,
-            stoppedTaskID: String? = nil
+            error: XmaxError? = nil
         ) {
             self.sessionID = sessionID
             self.hasLocalMedia = hasLocalMedia
             self.error = error
-            self.stoppedTaskID = stoppedTaskID
         }
     }
 
@@ -471,10 +466,12 @@ actor XmaxRealtimeLifecycleManager {
 
     /// Cancels the active generation operation and waits for the requested cleanup.
     /// - Parameter unpublishStream: Whether to also stop the local publication and microphone.
-    func stopGeneration(unpublishStream: Bool) async throws -> String? {
+    func stopGeneration(
+        unpublishStream: Bool
+    ) async throws {
         if let termination, !termination.target.retainsConnection {
             await termination.task.value
-            return nil
+            return
         }
 
         switch state.connectionState {
@@ -486,14 +483,12 @@ actor XmaxRealtimeLifecycleManager {
             if let error = pending.cleanupError {
                 throw error
             }
-            return pending.stoppedTaskID
         default:
             if let request = generationRequest {
                 request.cancel()
                 await request.waitForCompletion()
             }
         }
-        return nil
     }
 
     /// Begins connection cleanup while preserving local media.
@@ -896,9 +891,6 @@ private extension XmaxRealtimeLifecycleManager {
         /// The outcome of cleanup that keeps the RTC room open.
         var cleanupError: XmaxError?
 
-        /// The last task stopped by cleanup that kept the RTC room open.
-        var stoppedTaskID: String?
-
         /// The server session identifier involved in cleanup.
         var sessionID: String?
 
@@ -1105,7 +1097,6 @@ private extension XmaxRealtimeLifecycleManager {
             guard pending.target == requestedTarget, pending.waitForOperations.isEmpty else {
                 continue
             }
-            pending.stoppedTaskID = result.stoppedTaskID
 
             let connectionState: RealtimeConnectionState
             if requestedTarget.retainsConnection {

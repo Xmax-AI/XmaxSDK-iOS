@@ -448,11 +448,8 @@ public protocol XmaxRealtimeManaging: Sendable {
     ///
     /// Equivalent to `stopGeneration(unpublishStream: true)`.
     ///
-    /// - Returns: The last task stopped in the retained room, or `nil` if no such task exists.
-    ///
     /// - Throws: An error if generation or publication cleanup fails.
-    @discardableResult
-    func stopGeneration() async throws -> String?
+    func stopGeneration() async throws
 
     /// Stops the current generation while preserving the RTC room and local preview.
     ///
@@ -466,13 +463,10 @@ public protocol XmaxRealtimeManaging: Sendable {
     ///   when `true`. Pass the local stream to `startGeneration` to publish it again in the same room.
     ///   When `false`, the current publication and microphone are retained.
     ///
-    /// - Returns: The last task stopped in the retained room, or `nil` if no such task exists.
-    ///
     /// - Throws: An error if generation or publication cleanup fails.
-    @discardableResult
     func stopGeneration(
         unpublishStream: Bool
-    ) async throws -> String?
+    ) async throws
 
     /// Starts generation or updates the active task on an open RTC connection.
     ///
@@ -494,6 +488,7 @@ public protocol XmaxRealtimeManaging: Sendable {
     /// Returns when a new task's first result frame is ready or an update has been sent.
     /// With Agora and local input, the first result frame must carry the current task ID in SEI.
     /// The 30-second deadline starts at the call. A newer request cancels an unfinished one.
+    /// A failed start after republishing leaves the RTC room open for retry.
     ///
     /// - Parameters:
     ///   - localStream: The active local stream created by this manager.

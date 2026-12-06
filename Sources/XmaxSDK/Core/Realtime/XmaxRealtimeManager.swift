@@ -799,13 +799,15 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
 
     // MARK: - Generation
 
-    @discardableResult
-    func stopGeneration() async throws -> String? {
+    /// Stops generation and unpublishes local media.
+    func stopGeneration() async throws {
         try await stopGeneration(unpublishStream: true)
     }
 
-    @discardableResult
-    func stopGeneration(unpublishStream: Bool) async throws -> String? {
+    /// Stops generation and optionally unpublishes local media.
+    func stopGeneration(
+        unpublishStream: Bool
+    ) async throws {
         try await lifecycleManager.stopGeneration(unpublishStream: unpublishStream)
     }
 
@@ -969,6 +971,7 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
                     try? await mediaController.stopMicrophoneCapture()
                     throw error
                 }
+                token.setFailureScope(.generation)
             }
             let taskID = try await generationManager.start(
                 videoFormat: videoFormat,

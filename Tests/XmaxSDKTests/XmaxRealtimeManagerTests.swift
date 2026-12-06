@@ -1684,8 +1684,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
             let firstTaskID = try XCTUnwrap(firstState.taskID)
 
             // The bot can keep publishing the same RTC track across tasks.
-            let stoppedTaskID = try await manager.stopGeneration()
-            XCTAssertEqual(stoppedTaskID, firstState.taskID)
+            let _: Void = try await manager.stopGeneration()
             XCTAssertTrue(rtc.calls.contains(.subscribeRemoteVideo(userID: bot.userID, subscribe: false)))
             XCTAssertThrowsError(try rtc.emitRemoteVideoFrame())
             let stopEvent = try XCTUnwrap(decodedEvents(rtc).last { $0["event"] as? String == "stop" })
@@ -1880,8 +1879,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         let initialState = await manager.currentState
         let taskID = try XCTUnwrap(initialState.taskID)
 
-        let stopped = try await manager.stopGeneration(unpublishStream: source != .image)
-        XCTAssertEqual(stopped, taskID)
+        try await manager.stopGeneration(unpublishStream: source != .image)
 
         let next: RealtimeMediaStream
         switch source {
@@ -1965,8 +1963,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         let firstState = await manager.currentState
         let firstTaskID = try XCTUnwrap(firstState.taskID)
 
-        let stoppedTaskID = try await manager.stopGeneration(unpublishStream: false)
-        XCTAssertEqual(stoppedTaskID, firstTaskID)
+        let _: Void = try await manager.stopGeneration(unpublishStream: false)
         XCTAssertNil(rtc.remoteVideoFrameListener)
         let stoppedState = await manager.currentState
         XCTAssertEqual(stoppedState.connectionState, .connected)
@@ -1998,6 +1995,78 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         await manager.close()
     }
 
+    /// Keeps the room and republished media available when the next start signal fails.
+    func testFailedStartAfterRepublishingCanRetryInTheSameRoom() async throws {
+        let components = makeComponents()
+        let manager: any XmaxRealtimeManaging = components.manager
+        let rtc = components.rtcManager
+        let source = RealtimeExternalVideoSourceStub(hasAudio: true)
+        let local = try await manager.createExternalVideoStream(source: source)
+        let bot = RemoteStream(
+            roomID: "room-id",
+            userID: "bot-user"
+        )
+        let first = Task {
+            try await manager.startGeneration(
+                localStream: local,
+                context: RealtimeContext(prompt: "first")
+            )
+        }
+        await waitForEvent("start", rtcManager: rtc)
+        rtc.emitRemoteVideoAvailable(stream: bot)
+        await waitForRemoteFrameListener(rtcManager: rtc)
+        try rtc.emitRemoteVideoFrame()
+        let originalRemote = try await first.value
+        let firstState = await manager.currentState
+        let firstTaskID = try XCTUnwrap(firstState.taskID)
+
+        try await manager.stopGeneration()
+        rtc.emitRoomMessage(
+            sender: bot.userID,
+            message: #"{"event":"video_stopped","uid":"\#(firstTaskID)"}"#
+        )
+        let failure = XmaxError(code: .rtcError, message: "Restart signal failed")
+        rtc.setSendRoomMessageError(failure)
+        do {
+            _ = try await manager.startGeneration(
+                localStream: local,
+                context: RealtimeContext(prompt: "failed restart")
+            )
+            XCTFail("Expected restart to fail")
+        } catch {
+            XCTAssertEqual(error as? XmaxError, failure)
+        }
+        rtc.setSendRoomMessageError(nil)
+
+        let stateAfterFailure = await manager.currentState
+        let activeTrack = await components.mediaController.currentTrack
+        XCTAssertEqual(stateAfterFailure.connectionState, .connected)
+        XCTAssertEqual(stateAfterFailure.sessionID, firstState.sessionID)
+        XCTAssertNil(stateAfterFailure.taskID)
+        XCTAssertTrue(activeTrack === local.videoTrack)
+        XCTAssertEqual(source.stopCount, 0)
+        XCTAssertFalse(rtc.calls.contains(.leaveRoom))
+        XCTAssertFalse(components.sessionService.calls.contains(.closeSession("session-id")))
+        XCTAssertEqual(rtc.calls.filter { $0 == .publishLocalVideo }.count, 2)
+        XCTAssertEqual(rtc.calls.filter { $0 == .publishLocalAudio }.count, 2)
+
+        let startCount = decodedEvents(rtc).filter { $0["event"] as? String == "start" }.count
+        let retry = Task { try await manager.startGeneration(localStream: local) }
+        await waitForEventCount("start", count: startCount + 1, rtcManager: rtc)
+        await waitForRemoteFrameListener(rtcManager: rtc)
+        try rtc.emitRemoteVideoFrame()
+        let remote = try await retry.value
+
+        let restartedState = await manager.currentState
+        XCTAssertEqual(restartedState.connectionState, .generating)
+        XCTAssertEqual(restartedState.sessionID, firstState.sessionID)
+        XCTAssertNotEqual(restartedState.taskID, firstTaskID)
+        XCTAssertTrue(remote.videoTrack === originalRemote.videoTrack)
+        XCTAssertEqual(rtc.calls.filter { $0 == .publishLocalVideo }.count, 2)
+        XCTAssertEqual(rtc.calls.filter { $0 == .publishLocalAudio }.count, 2)
+        await manager.close()
+    }
+
     func testRoomListenerReportsVideoStoppedForAnInterruptedStartup() async throws {
         let components = makeComponents()
         let manager: any XmaxRealtimeManaging = components.manager
@@ -2023,8 +2092,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
                 peerMessage.fulfill()
             }
         }
-        let stoppedTaskID = try await manager.stopGeneration()
-        XCTAssertEqual(stoppedTaskID, taskID)
+        try await manager.stopGeneration()
         let payload = #"{"event":"video_stopped","uid":"\#(taskID)"}"#
         rtc.emitRoomMessage(sender: "other-user", message: payload)
         rtc.emitRoomMessage(sender: "bot-user", message: payload)
