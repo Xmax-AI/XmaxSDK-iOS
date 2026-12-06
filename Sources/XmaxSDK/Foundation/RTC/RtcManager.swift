@@ -212,8 +212,9 @@ final class RtcManager: RtcManaging, @unchecked Sendable {
         }
     }
 
-    var supportsGenerationFrameMetadata: Bool {
-        stateLock.withLock { engineLease?.engine.supportsGenerationFrameMetadata ?? false }
+    /// Whether the current engine requires a matching task ID in the first result frame.
+    var requiresMatchingTaskIDForFirstFrame: Bool {
+        stateLock.withLock { engineLease?.engine.requiresMatchingTaskIDForFirstFrame ?? false }
     }
 
     /// Pushes an external video frame with its generation identity.

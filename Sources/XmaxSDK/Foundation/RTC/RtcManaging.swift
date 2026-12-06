@@ -64,8 +64,8 @@ protocol RtcManaging: Sendable {
     /// - Throws: An error if the audio track cannot be released.
     func stopExternalAudioSource() throws
 
-    /// Whether the current engine can tag and recognize generation frames.
-    var supportsGenerationFrameMetadata: Bool { get }
+    /// Whether local generation requires a matching task ID in the first result frame.
+    var requiresMatchingTaskIDForFirstFrame: Bool { get }
 
     /// Pushes an external video frame with its generation identity.
     ///

@@ -195,9 +195,9 @@ final class RenderControllerTests: XCTestCase {
         XCTAssertEqual(frame.duration, CMTime(value: 1, timescale: 24))
     }
 
-    func testFirstFrameRequiresMatchingTaskMetadataWhenAgoraSupportsIt() async throws {
+    func testFirstFrameWaitsForMatchingTaskID() async throws {
         let rtcManager = RtcManagingStub()
-        rtcManager.supportsGenerationFrameMetadata = true
+        rtcManager.requiresMatchingTaskIDForFirstFrame = true
         let controller = RenderController(rtcManager: rtcManager, frameInterpolationEnabled: false)
         try controller.prepareRemoteGeneration(taskID: "current")
         try controller.setRemoteStream(RemoteStream(roomID: "room-id", userID: "bot-user"))

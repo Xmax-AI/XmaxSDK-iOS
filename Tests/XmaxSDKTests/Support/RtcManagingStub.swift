@@ -212,7 +212,7 @@ final class RtcManagingStub: RtcManaging, @unchecked Sendable {
         }
     }
 
-    var supportsGenerationFrameMetadata = false
+    var requiresMatchingTaskIDForFirstFrame = false
     var acceptsExternalVideoFrame = true
     private var storedGenerationMetadata: [GenerationFrameMetadata] = []
     var submittedGenerationMetadata: [GenerationFrameMetadata] {

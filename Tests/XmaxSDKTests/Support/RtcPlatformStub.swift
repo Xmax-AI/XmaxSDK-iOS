@@ -30,7 +30,7 @@ final class RtcPlatformStub: RtcPlatform, @unchecked Sendable {
     func stopAudioCapture() throws {}
     func startExternalAudioSource() throws {}
     func stopExternalAudioSource() throws {}
-    let supportsGenerationFrameMetadata = false
+    let requiresMatchingTaskIDForFirstFrame = false
     func pushExternalVideoFrame(_ frame: VideoFrame, generationMetadata: GenerationFrameMetadata) throws -> Bool { true }
     func pushExternalAudioFrame(_ frame: AudioFrame) throws {}
 

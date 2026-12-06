@@ -20,7 +20,8 @@ final class AgoraRtcPlatform: RtcPlatform, @unchecked Sendable {
     /// Reserves the SEI payload size while metadata itself is supplied on each frame.
     private let metadataSource: AgoraFrameMetadataSource
 
-    let supportsGenerationFrameMetadata: Bool
+    /// Agora requires a matching SEI task ID to confirm the first frame of local generation.
+    let requiresMatchingTaskIDForFirstFrame = true
 
     /// The lock serializing engine configuration and room operations.
     let lock = NSRecursiveLock()
@@ -47,7 +48,10 @@ final class AgoraRtcPlatform: RtcPlatform, @unchecked Sendable {
         self.engine = engine
         let source = AgoraFrameMetadataSource()
         metadataSource = source
-        supportsGenerationFrameMetadata = engine.setMediaMetadataDataSource(source, with: .video)
+        _ = engine.setMediaMetadataDataSource(
+            source,
+            with: .video
+        )
     }
 
     /// Creates an Agora engine with default camera and microphone capture disabled.

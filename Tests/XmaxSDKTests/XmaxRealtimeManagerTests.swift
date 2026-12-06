@@ -2045,7 +2045,12 @@ final class XmaxRealtimeManagerTests: XCTestCase {
 
     func testGenerationLifecycleTransitionsAndUpdatesCondition() async throws {
         let timing = RealtimeTimingTestRecorder()
-        let components = makeComponents(timing: timing.timing)
+        let rtc = RtcManagingStub()
+        rtc.requiresMatchingTaskIDForFirstFrame = true
+        let components = makeComponents(
+            rtcManager: rtc,
+            timing: timing.timing
+        )
         let localStream = try await components.manager.createLocalCameraStream(
             videoFormat: videoFormat,
             camera: .position(.front)
@@ -2070,7 +2075,25 @@ final class XmaxRealtimeManagerTests: XCTestCase {
                 userID: "bot-user"
             ))
         await waitForRemoteFrameListener(rtcManager: components.rtcManager)
-        try components.rtcManager.emitRemoteVideoFrame()
+        let unconfirmed = expectation(description: "Missing or stale task IDs must leave startup pending")
+        unconfirmed.isInverted = true
+        await components.manager.setStateListener { state in
+            if state.connectionState == .generating { unconfirmed.fulfill() }
+        }
+        try rtc.emitRemoteVideoFrame()
+        try rtc.emitRemoteVideoFrame(
+            presentationTimeStamp: CMTime(value: 1, timescale: 24),
+            generationMetadata: .init(taskID: "previous-task", frameID: 1)
+        )
+        await fulfillment(of: [unconfirmed], timeout: 0.1)
+        await components.manager.setStateListener(nil)
+        XCTAssertFalse(rtc.calls.contains(.subscribeRemoteAudio(userID: "bot-user", subscribe: true)))
+        XCTAssertTrue(timing.logs.isEmpty)
+
+        try rtc.emitRemoteVideoFrame(
+            presentationTimeStamp: CMTime(value: 2, timescale: 24),
+            generationMetadata: .init(taskID: taskID, frameID: 2)
+        )
         try await startTask.value
 
         let startupLogs = timing.logs
