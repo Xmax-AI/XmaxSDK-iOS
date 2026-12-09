@@ -31,9 +31,6 @@ final class VeRtcVideoReceiver: NSObject, ByteRTCVideoSinkDelegate, @unchecked S
     /// Whether this binding can still deliver frames.
     private var active = true
 
-    /// Whether this binding has handled its first native frame.
-    private var receivedFirstFrame = false
-
     /// Creates the frame receiver for one native publication.
     init(
         streamID: String,
@@ -53,29 +50,11 @@ final class VeRtcVideoReceiver: NSObject, ByteRTCVideoSinkDelegate, @unchecked S
         _ frame: any ByteRTCVideoFrame
     ) {
         let timestamp = CMClockGetTime(CMClockGetHostTimeClock())
+        guard lock.withLock({ active }), let source = frame.cvpixelbuffer,
+            let pixels = copier.copy(source)
+        else { return }
+        let metadata = frame.seiData.flatMap(GenerationFrameMetadata.decode)
         guard lock.withLock({ active }) else { return }
-        let pixels = frame.cvpixelbuffer.flatMap(copier.copy)
-        let sei = frame.seiData
-        let metadata = sei.flatMap(GenerationFrameMetadata.decode)
-        let firstFrame = lock.withLock { () -> Bool? in
-            guard active else { return nil }
-            let firstFrame = !receivedFirstFrame
-            receivedFirstFrame = true
-            return firstFrame
-        }
-        guard let firstFrame else { return }
-        if firstFrame {
-            let picture = pixels == nil ? "不可用" : "可用"
-            let taskID = metadata == nil ? "无" : "有"
-            logRtcPerformance(
-                "VeRTC 首个解码帧 \(frame.width)×\(frame.height)，画面\(picture)，下行 SEI \(sei?.count ?? 0) 字节，任务 ID \(taskID)\(veRtcSEILogSuffix(sei))"
-            )
-        } else {
-            logRtcPerformance(
-                "VeRTC 下行 SEI \(sei?.count ?? 0) 字节\(veRtcSEILogSuffix(sei))"
-            )
-        }
-        guard let pixels, lock.withLock({ active }) else { return }
         listener(
             RealtimeVideoFrame(
                 pixelBuffer: pixels,
@@ -84,21 +63,6 @@ final class VeRtcVideoReceiver: NSObject, ByteRTCVideoSinkDelegate, @unchecked S
             )
         )
     }
-}
-
-/// Formats the native SEI payload for a single log line.
-func veRtcSEILogSuffix(
-    _ sei: Data?
-) -> String {
-    guard let sei, !sei.isEmpty else { return "" }
-    if let text = String(data: sei, encoding: .utf8),
-        text.rangeOfCharacter(from: CharacterSet.controlCharacters.union(.newlines)) == nil
-    {
-        return "，SEI 内容 \(text)"
-    }
-
-    let hex = sei.map { String(format: "%02x", $0) }.joined(separator: " ")
-    return "，SEI 内容（十六进制）\(hex)"
 }
 
 /// Delivers per-user PCM before VeRTC mixes it for playback.

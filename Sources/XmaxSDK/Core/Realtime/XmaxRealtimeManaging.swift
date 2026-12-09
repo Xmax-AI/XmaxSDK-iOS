@@ -486,7 +486,7 @@ public protocol XmaxRealtimeManaging: Sendable {
     /// Starts or updates generation, connecting and publishing local media as needed.
     ///
     /// Returns when a new task's first result frame is ready or an update has been sent.
-    /// With Agora and local input, the first result frame must carry the current task ID in SEI.
+    /// With Agora or VeRTC, the first result frame must carry the current task ID in SEI.
     /// The 30-second deadline starts at the call. A newer request cancels an unfinished one.
     /// A failed start after republishing leaves the RTC room open for retry.
     ///

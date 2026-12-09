@@ -26,8 +26,8 @@ final class VeRtcPlatform: RtcPlatform, @unchecked Sendable {
     /// The engine owned by this lease.
     let engine: ByteRTCEngine
 
-    /// VeRTC confirms startup with a decoded result frame.
-    let requiresMatchingTaskIDForFirstFrame = false
+    /// VeRTC requires a matching SEI task ID to confirm the first result frame.
+    let requiresMatchingTaskIDForFirstFrame = true
 
     /// The room currently using the engine.
     private var activeRoom: VeRtcRoom?
@@ -155,16 +155,12 @@ final class VeRtcPlatform: RtcPlatform, @unchecked Sendable {
             value: frame.timestampUs,
             timescale: 1_000_000
         )
-        let sei = generationMetadata.encode()
-        input.seiData = sei
+        input.seiData = generationMetadata.encode()
         let result = lock.withLock {
             withExtendedLifetime(pixels) {
                 engine.pushExternalVideoFrame(input)
             }
         }
-        logRtcPerformance(
-            "VeRTC 上行 SEI \(sei?.count ?? 0) 字节，返回码 \(result)\(veRtcSEILogSuffix(sei))"
-        )
         return result >= 0
     }
 

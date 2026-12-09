@@ -278,19 +278,6 @@ struct XmaxLogger: Sendable {
     }
 }
 
-/// Logs RTC adapter diagnostics when performance logging is enabled.
-///
-/// - Parameter message: The message, evaluated only when logging is enabled.
-@_spi(RTCAdapter)
-public func logRtcPerformance(
-    _ message: @autoclosure () -> String
-) {
-    XmaxLogger.rtc.info(
-        message: message(),
-        option: .performance
-    )
-}
-
 /// Thread-safe global logging configuration.
 final class XmaxLoggerState: @unchecked Sendable {
 
