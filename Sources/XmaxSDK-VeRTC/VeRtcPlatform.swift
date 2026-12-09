@@ -155,12 +155,17 @@ final class VeRtcPlatform: RtcPlatform, @unchecked Sendable {
             value: frame.timestampUs,
             timescale: 1_000_000
         )
-        input.seiData = generationMetadata.encode()
-        return lock.withLock {
+        let sei = generationMetadata.encode()
+        input.seiData = sei
+        let result = lock.withLock {
             withExtendedLifetime(pixels) {
-                engine.pushExternalVideoFrame(input) >= 0
+                engine.pushExternalVideoFrame(input)
             }
         }
+        logRtcPerformance(
+            "VeRTC 上行 SEI \(sei?.count ?? 0) 字节，返回码 \(result)\(veRtcSEILogSuffix(sei))"
+        )
+        return result >= 0
     }
 
     /// Submits one 10 ms, 48 kHz mono PCM16 packet.
