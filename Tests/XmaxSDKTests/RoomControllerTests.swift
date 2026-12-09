@@ -147,6 +147,7 @@ final class RoomControllerTests: XCTestCase {
 
     func testGenerationSignalsUseJoinedUserAndRoomProtocol() async throws {
         let rtcManager = RtcManagingStub()
+        rtcManager.requiresMatchingTaskIDForFirstFrame = true
         let controller = RoomController(rtcManager: rtcManager)
         try await controller.join(
             connection: connection,
@@ -182,6 +183,10 @@ final class RoomControllerTests: XCTestCase {
         XCTAssertTrue(
             events.allSatisfy { $0["user_id"] as? String == "user-id" }
         )
+        let startParams = try XCTUnwrap(events[0]["params"] as? [String: Any])
+        let changeParams = try XCTUnwrap(events[1]["params"] as? [String: Any])
+        XCTAssertEqual(startParams["strict_mode"] as? Bool, true)
+        XCTAssertNil(changeParams["strict_mode"])
         XCTAssertEqual(events[2]["tracks"] as? [[Double]], [[0.431231, 0.56931]])
         XCTAssertEqual(rtcManager.replacementKeys, [nil, nil, "tracks:task-id", nil])
         XCTAssertEqual(rtcManager.discardedKeys, [nil, nil, nil])
@@ -310,6 +315,9 @@ final class RoomControllerTests: XCTestCase {
         )
         try await controller.join(connection: join, ensureActive: {})
         try await controller.startGeneration(taskID: "previous", videoFormat: format, context: context)
+        let start = try decode(XCTUnwrap(rtc.controllerMessages.first))
+        let params = try XCTUnwrap(start["params"] as? [String: Any])
+        XCTAssertNil(params["strict_mode"])
         try await controller.stopGeneration(taskID: "previous", confirmationSender: "bot-user")
 
         let restarted = expectation(description: "TRTC restart submits start")

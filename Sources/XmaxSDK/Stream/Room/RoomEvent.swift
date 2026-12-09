@@ -44,8 +44,8 @@ enum RoomEvent {
     ///   - context: The generation conditions.
     ///   - faceRestoration: Whether to restore the original face.
     ///   - paddingContain: Whether to preserve input aspect ratio within the canvas.
-    ///
-    /// - Parameter xid: The logical command identifier retained across retransmissions.
+    ///   - strictMode: Whether the server should filter input frames by task ID.
+    ///   - xid: The logical command identifier retained across retransmissions.
     ///
     /// - Returns: The JSON generation start message.
     ///
@@ -58,6 +58,7 @@ enum RoomEvent {
         context: RealtimeContext,
         faceRestoration: Bool = false,
         paddingContain: Bool = false,
+        strictMode: Bool = false,
         xid: String? = nil
     ) throws -> String {
         try encode(
@@ -68,7 +69,8 @@ enum RoomEvent {
                     context: context,
                     faceRestoration: faceRestoration,
                     paddingContain: paddingContain,
-                    mirror: false
+                    mirror: false,
+                    strictMode: strictMode ? true : nil
                 ),
                 userID: userID,
                 taskID: taskID
@@ -358,6 +360,9 @@ private extension RoomEvent {
         /// The input-to-canvas padding policy.
         let padding: String?
 
+        /// Whether the server should filter input frames by task ID.
+        let strictMode: Bool?
+
         /// The server encoder minimum bitrate, in kbps.
         let minimumBitrate: Int?
 
@@ -374,6 +379,7 @@ private extension RoomEvent {
         ///   - paddingContain: Whether to contain input within the canvas.
         ///   - mirror: The optional mirror setting. When provided, downlink bitrate fields are
         ///     included.
+        ///   - strictMode: The optional input frame filtering setting for a start signal.
         ///
         /// - Throws: An error if dimensions or bitrate are invalid when a downlink budget is
         ///   required.
@@ -383,7 +389,8 @@ private extension RoomEvent {
             context: RealtimeContext,
             faceRestoration: Bool,
             paddingContain: Bool = false,
-            mirror: Bool? = nil
+            mirror: Bool? = nil,
+            strictMode: Bool? = nil
         ) throws {
             size = [videoFormat.width, videoFormat.height]
             self.targetSize = targetSize.map {
@@ -394,6 +401,7 @@ private extension RoomEvent {
             self.mirror = mirror
             self.faceRestoration = faceRestoration
             padding = paddingContain ? "contain" : nil
+            self.strictMode = strictMode
 
             if mirror != nil {
                 let budget = try RoomEvent.downlinkBitrates(targetSize ?? videoFormat.size)
@@ -431,6 +439,9 @@ private extension RoomEvent {
 
             /// The canvas padding field.
             case padding
+
+            /// The input frame filtering field.
+            case strictMode = "strict_mode"
 
             /// The minimum bitrate field.
             case minimumBitrate = "min_bitrate"

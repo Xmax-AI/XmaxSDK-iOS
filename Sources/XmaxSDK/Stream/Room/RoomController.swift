@@ -242,6 +242,7 @@ actor RoomController: RoomControlling {
             throw XmaxError(code: .cancelled, message: "RTC room changed while starting generation")
         }
         let userID = try requireUserID()
+        let strictMode = rtcManager.requiresMatchingTaskIDForFirstFrame
         latestGeneration = (taskID.prefix { $0 != "?" }, false)
         let sending = try await commands.send(
             kind: .start,
@@ -255,6 +256,7 @@ actor RoomController: RoomControlling {
                     context: context,
                     faceRestoration: faceRestoration,
                     paddingContain: paddingContain,
+                    strictMode: strictMode,
                     xid: xid
                 )
             }
