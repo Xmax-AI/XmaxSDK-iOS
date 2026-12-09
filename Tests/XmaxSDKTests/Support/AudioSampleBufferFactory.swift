@@ -45,6 +45,15 @@ enum AudioSampleBufferFactory {
             }
         }
 
+        return try make(pcm: pcm, timestamp: timestamp)
+    }
+
+    /// Wraps ready PCM samples with the supplied presentation time.
+    static func make(
+        pcm: AVAudioPCMBuffer,
+        timestamp: CMTime
+    ) throws -> CMSampleBuffer {
+        let format = pcm.format
         var description: CMAudioFormatDescription?
         XCTAssertEqual(CMAudioFormatDescriptionCreate(
             allocator: kCFAllocatorDefault,
@@ -57,7 +66,7 @@ enum AudioSampleBufferFactory {
             formatDescriptionOut: &description
         ), noErr)
         var timing = CMSampleTimingInfo(
-            duration: CMTime(value: 1, timescale: CMTimeScale(sampleRate)),
+            duration: CMTime(value: 1, timescale: CMTimeScale(format.sampleRate)),
             presentationTimeStamp: timestamp,
             decodeTimeStamp: .invalid
         )
@@ -69,7 +78,7 @@ enum AudioSampleBufferFactory {
             makeDataReadyCallback: nil,
             refcon: nil,
             formatDescription: try XCTUnwrap(description),
-            sampleCount: count,
+            sampleCount: Int(pcm.frameLength),
             sampleTimingEntryCount: 1,
             sampleTimingArray: &timing,
             sampleSizeEntryCount: 0,

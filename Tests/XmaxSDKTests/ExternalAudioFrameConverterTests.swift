@@ -73,6 +73,44 @@ final class ExternalAudioFrameConverterTests: XCTestCase {
         XCTAssertTrue(frames.values.contains { $0.data.contains { $0 != 0 } })
     }
 
+    func testDownmixPreservesSignalFromEachStereoChannel() throws {
+        let format = try XCTUnwrap(AVAudioFormat(
+            commonFormat: .pcmFormatFloat32,
+            sampleRate: 48000,
+            channels: 2,
+            interleaved: false
+        ))
+
+        for activeChannel in 0..<2 {
+            let converter = ExternalAudioFrameConverter()
+            let frames = Recorder()
+            let pcm = try XCTUnwrap(AVAudioPCMBuffer(
+                pcmFormat: format,
+                frameCapacity: 960
+            ))
+            pcm.frameLength = pcm.frameCapacity
+            let channels = try XCTUnwrap(pcm.floatChannelData)
+
+            for channel in 0..<2 {
+                channels[channel].initialize(
+                    repeating: channel == activeChannel ? 0.25 : 0,
+                    count: Int(pcm.frameLength)
+                )
+            }
+
+            try converter.append(
+                AudioSampleBufferFactory.make(
+                    pcm: pcm,
+                    timestamp: .zero
+                ),
+                handler: { frames.append($0) }
+            )
+            let packet = try XCTUnwrap(frames.values.last)
+            let sample = packet.data.withUnsafeBytes { $0.loadUnaligned(as: Int16.self) }
+            XCTAssertGreaterThan(sample, 0, "Expected signal from stereo channel \(activeChannel)")
+        }
+    }
+
     func testGapsDiscardPartialPacketsWithoutInsertingSilence() throws {
         let converter = ExternalAudioFrameConverter()
         let frames = Recorder()

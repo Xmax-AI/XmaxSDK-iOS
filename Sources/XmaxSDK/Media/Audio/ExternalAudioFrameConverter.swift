@@ -181,6 +181,7 @@ private extension ExternalAudioFrameConverter {
                 throw Self.audioError("External PCM format cannot be converted for RTC")
             }
             converter.primeMethod = .none
+            converter.downmix = true
             self.converter = converter
         }
 
