@@ -147,6 +147,7 @@ final class VeRtcRoom: NSObject, RtcRoom, @unchecked Sendable {
         platform.lock.withLock {
             guard !closed else { return }
             closed = true
+            platform.stopExternalAudioPublication()
             eventListener = nil
             messages.close()
             nativeRoom.delegate = nil
@@ -172,13 +173,22 @@ final class VeRtcRoom: NSObject, RtcRoom, @unchecked Sendable {
         }
     }
 
-    /// Starts or stops publishing the selected audio source.
+    /// Starts pacing after publication and discards pending PCM before unpublishing.
     func publishLocalAudio(
         _ publish: Bool
     ) throws {
-        try withPlatform { _ in
+        try withPlatform { platform in
+            if !publish { platform.stopExternalAudioPublication() }
             try requireVeRtcSuccess(nativeRoom.publishStreamAudio(publish), "publishStreamAudio")
+            if publish { platform.startExternalAudioPublication() }
         }
+    }
+
+    /// Forwards a timed submission error through the room's existing failure callback.
+    func reportExternalAudioFailure(
+        _ error: XmaxError
+    ) {
+        enqueue(.failure(error))
     }
 
     /// Changes the subscription to the user's current video publication.

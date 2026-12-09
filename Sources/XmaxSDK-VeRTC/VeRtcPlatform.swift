@@ -35,6 +35,12 @@ final class VeRtcPlatform: RtcPlatform, @unchecked Sendable {
     /// Whether the engine accepts external audio packets.
     private var externalAudioEnabled = false
 
+    /// Paces the current publication's external PCM independently of capture callbacks.
+    private lazy var audioPacer = VeRtcAudioPacer(
+        engineLock: lock,
+        send: { [weak self] packet in self?.sendExternalAudioPacket(packet) }
+    )
+
     /// Whether leaving should reactivate the shared audio session.
     private var preservesAudioSession = false
 
@@ -101,6 +107,7 @@ final class VeRtcPlatform: RtcPlatform, @unchecked Sendable {
     /// Starts native microphone capture.
     func startAudioCapture() throws {
         try lock.withLock {
+            stopExternalAudioPublication()
             try requireVeRtcSuccess(engine.setAudioSourceType(.internal), "setAudioSourceType")
             externalAudioEnabled = false
             try requireVeRtcSuccess(engine.startAudioCapture(), "startAudioCapture")
@@ -125,10 +132,21 @@ final class VeRtcPlatform: RtcPlatform, @unchecked Sendable {
     /// Releases external PCM input without starting the microphone.
     func stopExternalAudioSource() throws {
         try lock.withLock {
+            stopExternalAudioPublication()
             guard externalAudioEnabled else { return }
             try requireVeRtcSuccess(engine.setAudioSourceType(.internal), "setAudioSourceType")
             externalAudioEnabled = false
         }
+    }
+
+    /// Enables paced external audio after publication while the caller holds the engine lock.
+    func startExternalAudioPublication() {
+        if externalAudioEnabled { audioPacer.start() }
+    }
+
+    /// Flushes external audio before unpublishing while the caller holds the engine lock.
+    func stopExternalAudioPublication() {
+        audioPacer.stop()
     }
 
     /// Submits the frame with its generation identity in SEI.
@@ -164,21 +182,29 @@ final class VeRtcPlatform: RtcPlatform, @unchecked Sendable {
         return result >= 0
     }
 
-    /// Submits one 10 ms, 48 kHz mono PCM16 packet.
+    /// Accepts a PCM packet for timed delivery after publication.
     func pushExternalAudioFrame(
         _ frame: AudioFrame
     ) throws {
+        lock.withLock { audioPacer.enqueue(frame.data) }
+    }
+
+    /// Submits one packet while the pacing callback holds the engine lock.
+    private func sendExternalAudioPacket(
+        _ packet: Data
+    ) {
         let input = ByteRTCAudioFrame()
-        input.buffer = frame.data
-        input.samples = Int32(AudioFrame.sampleRate / 100)
+        input.buffer = packet
+        input.samples = Int32(VeRtcAudioPacer.samplesPerPacket)
         input.channel = .mono
         input.sampleRate = .rate48000
-        try lock.withLock {
-            guard externalAudioEnabled else { return }
-            let result = engine.pushExternalAudioFrame(input)
-            if result != ByteRTCReturnStatus.wrongState.rawValue {
-                try requireVeRtcSuccess(result, "pushExternalAudioFrame")
-            }
+        let result = engine.pushExternalAudioFrame(input)
+        guard result != ByteRTCReturnStatus.wrongState.rawValue else { return }
+        do {
+            try requireVeRtcSuccess(result, "pushExternalAudioFrame")
+        } catch {
+            stopExternalAudioPublication()
+            activeRoom?.reportExternalAudioFailure(XmaxError.from(error))
         }
     }
 
