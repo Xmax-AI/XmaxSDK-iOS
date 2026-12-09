@@ -10,9 +10,6 @@
 import CoreMedia
 import CoreVideo
 import Foundation
-#if DEBUG
-import OSLog
-#endif
 @preconcurrency import VolcEngineRTC
 @_spi(RTCAdapter) import XmaxSDK
 
@@ -34,16 +31,8 @@ final class VeRtcVideoReceiver: NSObject, ByteRTCVideoSinkDelegate, @unchecked S
     /// Whether this binding can still deliver frames.
     private var active = true
 
-    #if DEBUG
-    /// The logger for the first native callback of each binding.
-    private static let logger = Logger(
-        subsystem: "ai.xmax.XmaxSDK",
-        category: "RTC"
-    )
-
-    /// Whether this binding has logged its first native frame.
-    private var reportedFirstFrame = false
-    #endif
+    /// Whether this binding has handled its first native frame.
+    private var receivedFirstFrame = false
 
     /// Creates the frame receiver for one native publication.
     init(
@@ -68,33 +57,18 @@ final class VeRtcVideoReceiver: NSObject, ByteRTCVideoSinkDelegate, @unchecked S
         let pixels = frame.cvpixelbuffer.flatMap(copier.copy)
         let sei = frame.seiData
         let metadata = sei.flatMap(GenerationFrameMetadata.decode)
-        #if DEBUG
         let firstFrame = lock.withLock {
-            guard active, !reportedFirstFrame else { return false }
-            reportedFirstFrame = true
+            guard active, !receivedFirstFrame else { return false }
+            receivedFirstFrame = true
             return true
         }
         if firstFrame {
             let picture = pixels == nil ? "不可用" : "可用"
             let taskID = metadata == nil ? "无" : "有"
-            let payload: String
-            if let sei, !sei.isEmpty {
-                if let text = String(data: sei, encoding: .utf8),
-                    text.rangeOfCharacter(from: CharacterSet.controlCharacters.union(.newlines)) == nil
-                {
-                    payload = "，SEI 内容 \(text)"
-                } else {
-                    let hex = sei.map { String(format: "%02x", $0) }.joined(separator: " ")
-                    payload = "，SEI 内容（十六进制）\(hex)"
-                }
-            } else {
-                payload = ""
-            }
-            Self.logger.notice(
-                "[Xmax][RTC] VeRTC 首个解码帧 \(frame.width)×\(frame.height)，画面\(picture, privacy: .public)，SEI \(sei?.count ?? 0) 字节，任务 ID \(taskID, privacy: .public)\(payload, privacy: .public)"
+            logRtcPerformance(
+                "VeRTC 首个解码帧 \(frame.width)×\(frame.height)，画面\(picture)，SEI \(sei?.count ?? 0) 字节，任务 ID \(taskID)\(Self.seiLogSuffix(sei))"
             )
         }
-        #endif
         guard let pixels, lock.withLock({ active }) else { return }
         listener(
             RealtimeVideoFrame(
@@ -103,6 +77,21 @@ final class VeRtcVideoReceiver: NSObject, ByteRTCVideoSinkDelegate, @unchecked S
                 generationMetadata: metadata
             )
         )
+    }
+
+    /// Formats the SEI payload on one log line.
+    private static func seiLogSuffix(
+        _ sei: Data?
+    ) -> String {
+        guard let sei, !sei.isEmpty else { return "" }
+        if let text = String(data: sei, encoding: .utf8),
+            text.rangeOfCharacter(from: CharacterSet.controlCharacters.union(.newlines)) == nil
+        {
+            return "，SEI 内容 \(text)"
+        }
+
+        let hex = sei.map { String(format: "%02x", $0) }.joined(separator: " ")
+        return "，SEI 内容（十六进制）\(hex)"
     }
 }
 
