@@ -94,7 +94,7 @@ protocol RoomControlling: Actor {
     ///
     /// - Parameters:
     ///   - taskID: The generation task to stop.
-    ///   - confirmationSender: The result user whose stop confirmation must precede another start.
+    ///   - confirmationSender: The previous task's result user when its first frame was confirmed.
     ///
     /// - Throws: An error if stop signaling cannot be encoded, enqueued, or sent.
     func stopGeneration(

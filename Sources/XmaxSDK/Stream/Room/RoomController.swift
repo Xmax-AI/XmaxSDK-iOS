@@ -338,7 +338,7 @@ actor RoomController: RoomControlling {
     ///
     /// - Parameters:
     ///   - taskID: The generation task to stop.
-    ///   - confirmationSender: The result user whose stop confirmation must precede another start.
+    ///   - confirmationSender: The previous task's result user when its first frame was confirmed.
     ///
     /// - Throws: An error if stop signaling cannot be encoded, enqueued, or sent.
     func stopGeneration(
@@ -357,7 +357,7 @@ actor RoomController: RoomControlling {
         let generationID = taskID.prefix { $0 != "?" }
         let alreadyStopped = confirmationSender == botID
             && latestGeneration?.taskID == generationID && latestGeneration?.stopped == true
-        if let confirmationSender, !alreadyStopped {
+        if let confirmationSender, !alreadyStopped, !rtcManager.requiresMatchingTaskIDForFirstFrame {
             finishGenerationStop(throwing: XmaxError(code: .cancelled, message: "RTC generation stop was replaced"))
             pendingGenerationStop = PendingGenerationStop(
                 taskID: generationID,

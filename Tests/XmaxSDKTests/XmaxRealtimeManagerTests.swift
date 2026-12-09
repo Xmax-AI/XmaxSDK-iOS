@@ -2067,9 +2067,89 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         await manager.close()
     }
 
-    func testRestartInSameRoomSkipsStopConfirmationForUnconfirmedFirstFrame() async throws {
+    func testRestartWithTaskIDMatchingSkipsStopConfirmationAfterConfirmedFirstFrame() async throws {
         let rtc = RtcManagingStub()
         rtc.requiresMatchingTaskIDForFirstFrame = true
+        let manager = makeComponents(rtcManager: rtc).manager
+        addTeardownBlock { await manager.close() }
+        let localStream = try await manager.createExternalVideoStream(
+            source: RealtimeExternalVideoSourceStub()
+        )
+        let bot = RemoteStream(roomID: "room-id", userID: "bot-user")
+
+        let first = Task {
+            try await manager.startGeneration(
+                localStream: localStream,
+                context: RealtimeContext(prompt: "first")
+            )
+        }
+        defer { first.cancel() }
+        await waitForEvent("start", rtcManager: rtc)
+        let firstStart = try XCTUnwrap(decodedEvents(rtc).first { $0["event"] as? String == "start" })
+        let firstTaskID = try XCTUnwrap(firstStart["uid"] as? String)
+        rtc.emitRemoteVideoAvailable(stream: bot)
+        await waitForRemoteFrameListener(rtcManager: rtc)
+        try rtc.emitRemoteVideoFrame(
+            generationMetadata: .init(
+                taskID: firstTaskID,
+                frameID: 0
+            )
+        )
+        _ = try await first.value
+        let firstState = await manager.currentState
+        XCTAssertEqual(firstState.connectionState, .generating)
+
+        try await manager.stopGeneration()
+        let stop = try XCTUnwrap(decodedEvents(rtc).last { $0["event"] as? String == "stop" })
+        XCTAssertEqual(stop["uid"] as? String, firstTaskID)
+
+        let restart = Task {
+            try await manager.startGeneration(
+                localStream: localStream,
+                context: RealtimeContext(prompt: "restart")
+            )
+        }
+        defer { restart.cancel() }
+        await waitForEventCount("start", count: 2, rtcManager: rtc)
+        let nextStart = try XCTUnwrap(decodedEvents(rtc).first {
+            $0["event"] as? String == "start" && $0["uid"] as? String != firstTaskID
+        })
+        let nextTaskID = try XCTUnwrap(nextStart["uid"] as? String)
+        await waitForRemoteFrameListener(rtcManager: rtc)
+
+        let unconfirmed = expectation(description: "Old or untagged frames leave the new task pending")
+        unconfirmed.isInverted = true
+        await manager.setStateListener { state in
+            if state.connectionState == .generating { unconfirmed.fulfill() }
+        }
+        try rtc.emitRemoteVideoFrame(
+            presentationTimeStamp: CMTime(value: 1, timescale: 24),
+            generationMetadata: .init(
+                taskID: firstTaskID,
+                frameID: 1
+            )
+        )
+        try rtc.emitRemoteVideoFrame(presentationTimeStamp: CMTime(value: 2, timescale: 24))
+        await fulfillment(of: [unconfirmed], timeout: 0.1)
+        await manager.setStateListener(nil)
+
+        try rtc.emitRemoteVideoFrame(
+            presentationTimeStamp: CMTime(value: 3, timescale: 24),
+            generationMetadata: .init(
+                taskID: nextTaskID,
+                frameID: 0
+            )
+        )
+        _ = try await restart.value
+        let restartedState = await manager.currentState
+        XCTAssertEqual(restartedState.connectionState, .generating)
+        XCTAssertEqual(restartedState.sessionID, firstState.sessionID)
+        XCTAssertEqual(restartedState.taskID, nextTaskID)
+        XCTAssertFalse(rtc.calls.contains(.leaveRoom))
+    }
+
+    func testRestartInSameRoomSkipsStopConfirmationForUnconfirmedFirstFrame() async throws {
+        let rtc = RtcManagingStub()
         let manager = makeComponents(rtcManager: rtc).manager
         addTeardownBlock { await manager.close() }
         let localStream = try await manager.createExternalVideoStream(
@@ -2116,12 +2196,7 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         })
         let newTaskID = try XCTUnwrap(nextStart["uid"] as? String)
         await waitForRemoteFrameListener(rtcManager: rtc)
-        try rtc.emitRemoteVideoFrame(
-            generationMetadata: .init(
-                taskID: newTaskID,
-                frameID: 1
-            )
-        )
+        try rtc.emitRemoteVideoFrame()
         _ = try await restart.value
 
         let restartedState = await manager.currentState
