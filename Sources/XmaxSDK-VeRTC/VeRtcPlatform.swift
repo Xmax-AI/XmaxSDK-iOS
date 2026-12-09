@@ -137,7 +137,7 @@ final class VeRtcPlatform: RtcPlatform, @unchecked Sendable {
     ///   - frame: The SDK video frame.
     ///   - generationMetadata: The task and input-frame identity.
     /// - Returns: Whether VeRTC accepted the frame.
-    /// - Throws: An error if conversion or submission fails.
+    /// - Throws: An error if the frame cannot be converted.
     func pushExternalVideoFrame(
         _ frame: VideoFrame,
         generationMetadata: GenerationFrameMetadata
@@ -156,13 +156,10 @@ final class VeRtcPlatform: RtcPlatform, @unchecked Sendable {
             timescale: 1_000_000
         )
         input.seiData = generationMetadata.encode()
-        return try lock.withLock {
-            let result = withExtendedLifetime(pixels) {
-                engine.pushExternalVideoFrame(input)
+        return lock.withLock {
+            withExtendedLifetime(pixels) {
+                engine.pushExternalVideoFrame(input) >= 0
             }
-            if result == ByteRTCReturnStatus.wrongState.rawValue { return false }
-            try requireVeRtcSuccess(result, "pushExternalVideoFrame")
-            return true
         }
     }
 
