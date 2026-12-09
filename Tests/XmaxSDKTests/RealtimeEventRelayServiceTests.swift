@@ -102,11 +102,13 @@ final class RealtimeEventRelayServiceTests: XCTestCase {
         XCTAssertEqual(api.requests.count, 1)
     }
 
-    func testFactoryRelaysControlsOnlyForX21WithAModelInstance() async throws {
+    func testFactoryRelaysControlsForSupportedModelsWithAModelInstance() async throws {
         let cases: [(modelID: String, instanceID: String?, shouldRelay: Bool)] = [
             ("x2.1", nil, false),
             ("x2.1", "instance", true),
             ("x2.1-flash", "instance", false),
+            ("x2.2-preview", nil, false),
+            ("x2.2-preview", "instance", true),
             (" Future-Model ", "instance", false),
         ]
         for (modelID, instanceID, shouldRelay) in cases {

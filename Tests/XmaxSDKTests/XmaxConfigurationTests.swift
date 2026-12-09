@@ -88,7 +88,7 @@ final class XmaxConfigurationTests: XCTestCase {
         for model in RealtimeModel.allCases {
             let configuration = try RealtimeConfiguration(model: model.rawValue)
             XCTAssertEqual(configuration, RealtimeConfiguration(model: model))
-            XCTAssertEqual(configuration.redundantSignalingEnabled, model == .x2_1)
+            XCTAssertEqual(configuration.redundantSignalingEnabled, [.x2_1, .x2_2_preview].contains(model))
         }
     }
 
