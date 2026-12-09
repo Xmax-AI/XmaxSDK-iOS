@@ -2158,9 +2158,13 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         XCTAssertFalse(rtc.calls.contains(.subscribeRemoteAudio(userID: "bot-user", subscribe: true)))
         XCTAssertTrue(timing.logs.isEmpty)
 
+        let returnedTaskID = taskID.prefix { $0 != "?" }
+        let firstFrameMetadata = try XCTUnwrap(
+            GenerationFrameMetadata.decode(Data(returnedTaskID.utf8))
+        )
         try rtc.emitRemoteVideoFrame(
             presentationTimeStamp: CMTime(value: 2, timescale: 24),
-            generationMetadata: .init(taskID: taskID, frameID: 2)
+            generationMetadata: firstFrameMetadata
         )
         try await startTask.value
 

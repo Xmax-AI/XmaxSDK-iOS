@@ -42,20 +42,58 @@ final class RtcFoundationTests: XCTestCase {
         XCTAssertEqual(RemoteStream(roomID: "room-a", userID: "user-b").key, "room-a:user-b")
     }
 
-    func testAgoraFrameMetadataMatchesAndroidWireFormat() throws {
-        let androidPayload = Data(#"{"taskId":"task","frameId":42}"#.utf8)
-        let metadata = GenerationFrameMetadata(taskID: "task", frameID: 42)
-        XCTAssertEqual(GenerationFrameMetadata.decode(androidPayload), metadata)
-        let encoded = try XCTUnwrap(metadata.encode())
-        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
-        XCTAssertEqual(json["taskId"] as? String, "task")
-        XCTAssertEqual(json["frameId"] as? Int, 42)
+    func testGenerationFrameMetadataUsesTaskURLWireFormat() {
+        let taskID = "task-example_01"
+        let tagged = GenerationFrameMetadata(
+            taskID: "\(taskID)?os=ios",
+            frameID: 43
+        )
+        let payload = Data("\(taskID)?os=ios&frameId=43".utf8)
+        XCTAssertEqual(tagged.encode(), payload)
+        XCTAssertEqual(GenerationFrameMetadata.decode(payload), tagged)
+
+        let withoutPlatform = GenerationFrameMetadata(
+            taskID: taskID,
+            frameID: 43
+        )
+        let frameOnly = Data("\(taskID)?frameId=43".utf8)
+        XCTAssertEqual(withoutPlatform.encode(), frameOnly)
+        XCTAssertEqual(GenerationFrameMetadata.decode(frameOnly), withoutPlatform)
+
+        let taskOnly = GenerationFrameMetadata(
+            taskID: taskID,
+            frameID: nil
+        )
+        XCTAssertEqual(taskOnly.encode(), Data(taskID.utf8))
+        XCTAssertEqual(GenerationFrameMetadata.decode(Data(taskID.utf8)), taskOnly)
+
+        let oversized = GenerationFrameMetadata(
+            taskID: "task-" + String(repeating: "x", count: 128),
+            frameID: 43
+        )
+        XCTAssertNil(oversized.encode())
+        XCTAssertNil(GenerationFrameMetadata.decode(Data(oversized.taskID.utf8)))
+        XCTAssertNil(GenerationFrameMetadata.decode(Data("task-invalid ID".utf8)))
+        XCTAssertNil(GenerationFrameMetadata.decode(Data("unrelated SEI".utf8)))
+    }
+
+    func testGenerationFrameMetadataReadsLegacyJSON() {
+        XCTAssertEqual(
+            GenerationFrameMetadata.decode(Data(#"{"taskId":"task","frameId":42}"#.utf8)),
+            GenerationFrameMetadata(
+                taskID: "task",
+                frameID: 42
+            )
+        )
         XCTAssertEqual(
             GenerationFrameMetadata.decode(Data(#"{"taskId":"task"}"#.utf8)),
-            GenerationFrameMetadata(taskID: "task", frameID: nil)
+            GenerationFrameMetadata(
+                taskID: "task",
+                frameID: nil
+            )
         )
         XCTAssertNil(GenerationFrameMetadata.decode(Data(#"{"taskId":" "}"#.utf8)))
-        XCTAssertNil(GenerationFrameMetadata.decode(Data(repeating: 0, count: 129)))
+        XCTAssertNil(GenerationFrameMetadata.decode(Data([0x80, 0xff])))
     }
 
     func testVideoEncodingConfigurationUsesAdaptiveBitrateDefaults() {

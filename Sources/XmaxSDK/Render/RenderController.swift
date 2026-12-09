@@ -64,8 +64,8 @@ final class RenderController: RenderControlling {
     /// The current rendering revision.
     private var renderingToken: UInt64 = 0
 
-    /// The active task ID used to reject result frames tagged for another task.
-    private var expectedGenerationTaskID: String?
+    /// The active task ID before any query parameters.
+    private var expectedGenerationTaskID: Substring?
 
     /// The remote frame processing and interpolation pipeline.
     private lazy var remoteFramePipeline = RemoteVideoFramePipeline(
@@ -181,7 +181,7 @@ final class RenderController: RenderControlling {
         if let activeRemoteFrameStream {
             try deactivateRemoteFrames(for: activeRemoteFrameStream)
         }
-        expectedGenerationTaskID = taskID
+        expectedGenerationTaskID = taskID.prefix { $0 != "?" }
         refreshRenderingToken()
     }
 
@@ -512,7 +512,7 @@ private extension RenderController {
         do {
             try rtcManager.setRemoteVideoFrameListener(
                 { [weak remoteFramePipeline] frame in
-                    if let expectedTaskID, let taskID = frame.generationMetadata?.taskID,
+                    if let expectedTaskID, let taskID = frame.generationMetadata?.baseTaskID,
                         taskID != expectedTaskID
                     { return }
                     Task {
@@ -579,7 +579,7 @@ private extension RenderController {
         if latestRemoteFrame == nil,
             let expectedGenerationTaskID,
             rtcManager.requiresMatchingTaskIDForFirstFrame,
-            frame.generationMetadata?.taskID != expectedGenerationTaskID
+            frame.generationMetadata?.baseTaskID != expectedGenerationTaskID
         {
             return
         }
