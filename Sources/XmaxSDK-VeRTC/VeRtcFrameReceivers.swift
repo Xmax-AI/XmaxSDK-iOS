@@ -77,8 +77,21 @@ final class VeRtcVideoReceiver: NSObject, ByteRTCVideoSinkDelegate, @unchecked S
         if firstFrame {
             let picture = pixels == nil ? "不可用" : "可用"
             let taskID = metadata == nil ? "无" : "有"
+            let payload: String
+            if let sei, !sei.isEmpty {
+                if let text = String(data: sei, encoding: .utf8),
+                    text.rangeOfCharacter(from: CharacterSet.controlCharacters.union(.newlines)) == nil
+                {
+                    payload = "，SEI 内容 \(text)"
+                } else {
+                    let hex = sei.map { String(format: "%02x", $0) }.joined(separator: " ")
+                    payload = "，SEI 内容（十六进制）\(hex)"
+                }
+            } else {
+                payload = ""
+            }
             Self.logger.notice(
-                "[Xmax][RTC] VeRTC 首个解码帧 \(frame.width)×\(frame.height)，画面\(picture, privacy: .public)，SEI \(sei?.count ?? 0) 字节，任务 ID \(taskID, privacy: .public)"
+                "[Xmax][RTC] VeRTC 首个解码帧 \(frame.width)×\(frame.height)，画面\(picture, privacy: .public)，SEI \(sei?.count ?? 0) 字节，任务 ID \(taskID, privacy: .public)\(payload, privacy: .public)"
             )
         }
         #endif
