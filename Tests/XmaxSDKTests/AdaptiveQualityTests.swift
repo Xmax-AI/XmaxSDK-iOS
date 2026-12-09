@@ -10,7 +10,7 @@
 //
 
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 final class AdaptiveQualityTests: XCTestCase {
     private let baseline = RealtimeVideoFormat(width: 1024, height: 1920, fps: 30)

@@ -11,7 +11,7 @@
 
 import Foundation
 
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 /// 不创建厂商引擎的 RTC 替身。
 final class RtcPlatformStub: RtcPlatform, @unchecked Sendable {

@@ -46,6 +46,9 @@ actor RoomController: RoomControlling {
     /// The expected service sender assigned by the session.
     private var botID: String?
 
+    /// The alternate business recipient used by TRTC room commands.
+    private var businessUserID: String?
+
     /// A stopped task that published video and must finish before another start in this room.
     private var pendingGenerationStop: PendingGenerationStop?
 
@@ -141,11 +144,7 @@ actor RoomController: RoomControlling {
         do {
             RealtimeStartup.current?.recordStage(.roomJoin)
             try await rtcManager.joinRoom(
-                configuration: RoomJoinConfiguration(
-                    roomID: connection.roomID,
-                    userID: connection.userID,
-                    token: connection.token
-                )
+                configuration: connection.room
             )
             RealtimeStartup.current?.recordStage(nil)
             try ensureActive()
@@ -162,6 +161,9 @@ actor RoomController: RoomControlling {
             state = .joined(userID: connection.userID)
             roomOperationID = operationID
             botID = connection.botName
+            if case .trtc(_, _, let businessID) = connection.room.credentials {
+                businessUserID = businessID
+            }
             rtcManager.setRoomMessageListener { [weak self] sender, data in
                 Task {
                     await self?.handleIncomingMessage(
@@ -419,9 +421,11 @@ actor RoomController: RoomControlling {
             let (message, payload) = decoder.decode(sender: sender, data: data)
         else { return }
 
+        let isLocalRecipient =
+            message.targetUserID == nil || message.targetUserID == userID || message.targetUserID == businessUserID
         XmaxLogger.room.info(message: Self.formatSignalLog(payload, direction: .inbound))
         if message.event == "video_stopped",
-            message.targetUserID == nil || message.targetUserID == userID,
+            isLocalRecipient,
             let taskID = message.taskID?.prefix(while: { $0 != "?" })
         {
             if botID == sender, latestGeneration?.taskID == taskID {
@@ -444,7 +448,7 @@ actor RoomController: RoomControlling {
         }
 
         guard expectedSender,
-            message.targetUserID == nil || message.targetUserID == userID,
+            isLocalRecipient,
             message.event == "xid_ack", let xid = message.xid, let count = message.count
         else { return }
         await commands.acknowledge(xid: xid, count: count)
@@ -554,6 +558,7 @@ extension RoomController {
         state = .idle
         roomOperationID = nil
         botID = nil
+        businessUserID = nil
         latestGeneration = nil
         finishGenerationStop(throwing: XmaxError(code: .cancelled, message: "RTC room was closed"))
         rtcManager.setRoomMessageListener(nil)

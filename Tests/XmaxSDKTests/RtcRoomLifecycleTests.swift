@@ -12,7 +12,7 @@
 import Foundation
 import XCTest
 
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 final class RtcRoomLifecycleTests: XCTestCase {
     func testJoinCancellationDestroysPendingRoomAndAllowsNextJoin() async throws {

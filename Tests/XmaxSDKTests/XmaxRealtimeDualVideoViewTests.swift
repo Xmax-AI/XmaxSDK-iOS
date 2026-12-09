@@ -12,7 +12,7 @@
 import AVFoundation
 import UIKit
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 /// Tests the layered local and remote video view.
 @MainActor

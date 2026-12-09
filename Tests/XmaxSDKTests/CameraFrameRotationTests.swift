@@ -12,7 +12,7 @@
 import CoreVideo
 import Foundation
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 final class CameraFrameRotationTests: XCTestCase {
     func testClockwiseCorrectionAndMirrorPreserveNV12ChromaPairs() throws {

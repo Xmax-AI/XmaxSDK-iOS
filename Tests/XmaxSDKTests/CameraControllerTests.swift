@@ -12,7 +12,7 @@
 import CoreGraphics
 import UIKit
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 final class CameraControllerTests: XCTestCase {
     func testSelectedMicrophoneRoutesCaptureAndRestoresTheAppPreference() async throws {

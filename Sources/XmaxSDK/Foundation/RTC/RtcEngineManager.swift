@@ -19,11 +19,16 @@ final class RtcEngineLease: @unchecked Sendable {
     /// The unique lease identifier.
     let id = UUID()
 
+    /// Releases the vendor singleton owned by this lease.
+    fileprivate let destroy: @Sendable () -> Void
+
     /// Creates an exclusive engine lease.
     fileprivate init(
-        engine: any RtcPlatform
+        engine: any RtcPlatform,
+        destroy: @escaping @Sendable () -> Void
     ) {
         self.engine = engine
+        self.destroy = destroy
     }
 }
 
@@ -73,11 +78,13 @@ actor RtcEngineManager {
     /// - Returns: The exclusive lease held by this call.
     ///
     /// - Throws: An error if cancelled, the application ID is invalid, or engine creation fails.
-    func acquire() async throws -> RtcEngineLease {
+    func acquire(
+        provider: RtcProvider = .agora
+    ) async throws -> RtcEngineLease {
         try Task.checkCancellation()
 
         if activeLease == nil, requests.isEmpty {
-            let lease = try createLease()
+            let lease = try createLease(provider: provider)
             if Task.isCancelled {
                 releaseActiveLease(lease)
                 throw CancellationError()
@@ -90,7 +97,10 @@ actor RtcEngineManager {
         let requestID = UUID()
         let lease: RtcEngineLease = try await withTaskCancellationHandler(
             operation: {
-                try await self.enqueueRequest(id: requestID)
+                try await self.enqueueRequest(
+                    id: requestID,
+                    provider: provider
+                )
             },
             onCancel: {
                 Task {
@@ -125,7 +135,9 @@ actor RtcEngineManager {
     /// - Returns: The new engine lease.
     ///
     /// - Throws: An error if the application ID is empty or engine creation fails.
-    private func createLease() throws -> RtcEngineLease {
+    private func createLease(
+        provider: RtcProvider
+    ) throws -> RtcEngineLease {
         let normalizedAppID = appID.trimmingCharacters(
             in: .whitespacesAndNewlines
         )
@@ -135,14 +147,18 @@ actor RtcEngineManager {
                 message: "RTC App ID cannot be empty"
             )
         }
-        guard let engine = makeEngine(normalizedAppID) else {
+        let factory = switch provider {
+        case .agora: RtcAdapterRegistry.Factory(make: makeEngine, destroy: destroyEngine)
+        case .trtc: try RtcAdapterRegistry.requireTRTC()
+        }
+        guard let engine = factory.make(normalizedAppID) else {
             throw XmaxError(
                 code: .rtcError,
                 message: "Failed to create RTC Engine"
             )
         }
 
-        return RtcEngineLease(engine: engine)
+        return RtcEngineLease(engine: engine, destroy: factory.destroy)
     }
 
     /// Destroys the engine for an active lease and serves pending requests.
@@ -156,7 +172,7 @@ actor RtcEngineManager {
         }
 
         activeLease = nil
-        destroyEngine()
+        lease.destroy()
         fulfillNextRequest()
     }
 
@@ -166,7 +182,7 @@ actor RtcEngineManager {
             let request = requests.removeFirst()
 
             do {
-                let lease = try createLease()
+                let lease = try createLease(provider: request.provider)
                 activeLease = lease
                 request.continuation.resume(returning: lease)
             } catch {
@@ -183,7 +199,8 @@ actor RtcEngineManager {
     ///
     /// - Throws: An error if the request is cancelled or engine creation fails.
     private func enqueueRequest(
-        id: UUID
+        id: UUID,
+        provider: RtcProvider
     ) async throws -> RtcEngineLease {
         try await withCheckedThrowingContinuation {
             (continuation: CheckedContinuation<RtcEngineLease, any Error>) in
@@ -195,6 +212,7 @@ actor RtcEngineManager {
             requests.append(
                 Request(
                     id: id,
+                    provider: provider,
                     continuation: continuation
                 )
             )
@@ -228,6 +246,9 @@ private extension RtcEngineManager {
 
         /// The lease request identifier.
         let id: UUID
+
+        /// The transport selected for the requested lease.
+        let provider: RtcProvider
 
         /// The continuation awaiting engine ownership.
         let continuation: CheckedContinuation<RtcEngineLease, any Error>

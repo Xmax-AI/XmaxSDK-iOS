@@ -14,7 +14,7 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 final class StorageServiceTests: XCTestCase {
     func testUploadImageFetchesCredentialAndBuildsSanitizedObjectKey() async throws {

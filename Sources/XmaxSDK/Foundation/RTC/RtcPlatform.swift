@@ -11,10 +11,12 @@
 import Foundation
 
 /// A handler for remote frames copied into SDK-owned pixel buffers.
-typealias RtcRemoteVideoFrameListener = @Sendable (RealtimeVideoFrame) -> Void
+@_spi(RTCAdapter)
+public typealias RtcRemoteVideoFrameListener = @Sendable (RealtimeVideoFrame) -> Void
 
 /// An engine interface separate from connection waits, timeouts, and leases.
-protocol RtcPlatform: AnyObject, Sendable {
+@_spi(RTCAdapter)
+public protocol RtcPlatform: AnyObject, Sendable {
 
     /// Whether local generation requires a matching task ID in the first result frame.
     var requiresMatchingTaskIDForFirstFrame: Bool { get }

@@ -25,6 +25,9 @@ public struct RealtimeConfiguration: Equatable, Sendable {
     /// When disabled, each connection starts at L1. Manual changes remain available.
     public let isAdaptiveQualityEnabled: Bool
 
+    /// The requested RTC provider, or `nil` for the default Agora connection.
+    public let provider: RtcProvider?
+
     /// Whether the requested model supports RTC retries and HTTP signaling relay.
     var redundantSignalingEnabled: Bool {
         requestedModelID == RealtimeModel.x2_1.rawValue
@@ -35,12 +38,14 @@ public struct RealtimeConfiguration: Equatable, Sendable {
     public init(
         model: RealtimeModel,
         isFrameInterpolationEnabled: Bool = true,
-        isAdaptiveQualityEnabled: Bool = true
+        isAdaptiveQualityEnabled: Bool = true,
+        provider: RtcProvider? = nil
     ) {
         self.init(
             requestedModelID: model.rawValue,
             isFrameInterpolationEnabled: isFrameInterpolationEnabled,
-            isAdaptiveQualityEnabled: isAdaptiveQualityEnabled
+            isAdaptiveQualityEnabled: isAdaptiveQualityEnabled,
+            provider: provider
         )
     }
 
@@ -51,7 +56,8 @@ public struct RealtimeConfiguration: Equatable, Sendable {
     public init(
         model: String,
         isFrameInterpolationEnabled: Bool = true,
-        isAdaptiveQualityEnabled: Bool = true
+        isAdaptiveQualityEnabled: Bool = true,
+        provider: RtcProvider? = nil
     ) throws {
         guard !model.allSatisfy(\.isWhitespace) else {
             throw XmaxError(code: .invalidConfiguration, message: "Model ID must not be blank")
@@ -59,18 +65,21 @@ public struct RealtimeConfiguration: Equatable, Sendable {
         self.init(
             requestedModelID: model,
             isFrameInterpolationEnabled: isFrameInterpolationEnabled,
-            isAdaptiveQualityEnabled: isAdaptiveQualityEnabled
+            isAdaptiveQualityEnabled: isAdaptiveQualityEnabled,
+            provider: provider
         )
     }
 
     private init(
         requestedModelID: String,
         isFrameInterpolationEnabled: Bool,
-        isAdaptiveQualityEnabled: Bool
+        isAdaptiveQualityEnabled: Bool,
+        provider: RtcProvider?
     ) {
         self.requestedModelID = requestedModelID
         model = RealtimeModel(rawValue: requestedModelID) ?? .x2_1
         self.isFrameInterpolationEnabled = isFrameInterpolationEnabled
         self.isAdaptiveQualityEnabled = isAdaptiveQualityEnabled
+        self.provider = provider
     }
 }

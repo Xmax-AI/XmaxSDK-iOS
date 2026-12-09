@@ -12,7 +12,7 @@
 import CoreMedia
 import UIKit
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 @MainActor
 final class RenderControllerTests: XCTestCase {

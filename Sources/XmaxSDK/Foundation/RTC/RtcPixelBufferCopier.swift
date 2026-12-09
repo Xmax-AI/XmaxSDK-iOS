@@ -12,7 +12,11 @@ import CoreVideo
 import Foundation
 
 /// Copies borrowed NV12 frames into independently owned pooled buffers.
-final class RtcPixelBufferCopier: @unchecked Sendable {
+@_spi(RTCAdapter)
+public final class RtcPixelBufferCopier: @unchecked Sendable {
+
+    /// Creates an isolated pool for owned decoded frames.
+    public init() {}
 
     /// The lock protecting the remote pixel buffer pool.
     private let lock = NSLock()
@@ -27,7 +31,7 @@ final class RtcPixelBufferCopier: @unchecked Sendable {
     private var pixelFormat: OSType = 0
 
     /// Copies a frame while serializing access to the allocation pool.
-    func copy(
+    public func copy(
         _ source: CVPixelBuffer
     ) -> CVPixelBuffer? {
         lock.withLock { copyLocked(source) }

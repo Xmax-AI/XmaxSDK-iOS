@@ -13,7 +13,7 @@ import CoreGraphics
 import UIKit
 import CoreMedia
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 private extension XmaxRealtimeConnectionManager {
     func holdQueries(

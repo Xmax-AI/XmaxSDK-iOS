@@ -44,7 +44,7 @@ struct RoomMessageDecoder {
             event = try fields.decodeIfPresent(String.self, forKey: .event)
             taskID = try? fields.decode(String.self, forKey: .taskID)
 
-            if event == "xid_ack" || event == "__agora_chunk__" {
+            if event == "xid_ack" || event == "__agora_chunk__" || event == "__trtc_chunk__" {
                 xid = try fields.decodeIfPresent(String.self, forKey: .xid)
                 count = try fields.decodeIfPresent(Int.self, forKey: .count)
                 targetUserID = try fields.decodeIfPresent(String.self, forKey: .targetUserID)
@@ -89,12 +89,12 @@ struct RoomMessageDecoder {
     /// The aggregate retained UTF-8 bytes across incomplete messages.
     private var bytes = 0
 
-    /// Decodes plain JSON or completed, possibly out-of-order Agora fragments.
+    /// Decodes plain JSON or completed, possibly out-of-order provider fragments.
     mutating func decode(sender: String, data: Data) -> (message: Message, payload: Data)? {
         guard data.count <= 262144,
             let message = try? JSONDecoder().decode(Message.self, from: data)
         else { return nil }
-        guard message.event == "__agora_chunk__" else {
+        guard message.event == "__agora_chunk__" || message.event == "__trtc_chunk__" else {
             return (message, data)
         }
         guard let eventID = message.eventId, !eventID.isEmpty,

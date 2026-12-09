@@ -53,16 +53,22 @@ final class RtcManager: RtcManaging, @unchecked Sendable {
     /// The shared engine initialization operation.
     private var initialization: Initialization?
 
+    /// The transport used by this manager's local source and RTC room.
+    private let provider: RtcProvider
+
     /// Creates an RTC manager with a room join timeout.
     ///
     /// - Parameters:
+    ///   - provider: The selected RTC transport.
     ///   - engineManager: The exclusive engine lease manager.
     ///   - joinTimeoutNanoseconds: The room join timeout, in nanoseconds.
     init(
+        provider: RtcProvider = .agora,
         engineManager: RtcEngineManager = .shared,
         joinTimeoutNanoseconds: UInt64 = RtcManager.joinTimeoutNanoseconds
     ) {
         self.engineManager = engineManager
+        self.provider = provider
         joinTimeout = joinTimeoutNanoseconds
     }
 
@@ -70,12 +76,11 @@ final class RtcManager: RtcManaging, @unchecked Sendable {
     ///
     /// - Throws: An error if lease acquisition is cancelled or initialization fails.
     func initialize() async throws {
-        guard !Task.isCancelled else {
-            throw Self.cancelledError(operation: "RTC initialization")
-        }
-
         let waiterID = UUID()
-        let initialization = stateLock.withLock { () -> Initialization? in
+        let initialization = try stateLock.withLock { () throws -> Initialization? in
+            guard !Task.isCancelled else {
+                throw Self.cancelledError(operation: "RTC initialization")
+            }
             guard engineLease == nil else {
                 return nil
             }
@@ -88,7 +93,7 @@ final class RtcManager: RtcManaging, @unchecked Sendable {
             let initialization = Initialization(
                 id: UUID(),
                 task: Task {
-                    try await engineManager.acquire()
+                    try await engineManager.acquire(provider: provider)
                 },
                 waiterIDs: [waiterID]
             )
@@ -256,6 +261,9 @@ final class RtcManager: RtcManaging, @unchecked Sendable {
     func joinRoom(
         configuration: RoomJoinConfiguration
     ) async throws {
+        guard configuration.provider == provider else {
+            throw XmaxError(code: .sessionError, message: "RTC room provider does not match the configured provider")
+        }
         guard !configuration.roomID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
             !configuration.userID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else {

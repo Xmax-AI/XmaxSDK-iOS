@@ -179,7 +179,6 @@ final class RenderController: RenderControlling {
     /// Invalidates prior frame readiness before the new task starts signaling.
     func prepareRemoteGeneration(taskID: String) throws {
         let expected = rtcManager.requiresMatchingTaskIDForFirstFrame ? taskID : nil
-        guard expected != expectedGenerationTaskID else { return }
         if let activeRemoteFrameStream {
             try deactivateRemoteFrames(for: activeRemoteFrameStream)
         }

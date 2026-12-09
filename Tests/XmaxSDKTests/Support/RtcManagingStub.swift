@@ -12,7 +12,7 @@
 import Foundation
 import CoreMedia
 import CoreVideo
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 enum RtcManagingCall: Equatable {
     case initialize

@@ -11,7 +11,7 @@
 import AVFoundation
 import CoreMedia
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 final class ExternalAudioFrameConverterTests: XCTestCase {
     func testPCM16PacketsRetainOriginalTimeline() throws {

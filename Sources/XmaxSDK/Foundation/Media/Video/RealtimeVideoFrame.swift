@@ -13,7 +13,8 @@ import CoreVideo
 import Foundation
 
 /// The task and input-frame identity carried in Agora video SEI.
-struct GenerationFrameMetadata: Codable, Equatable, Sendable {
+@_spi(RTCAdapter)
+public struct GenerationFrameMetadata: Codable, Equatable, Sendable {
     static let maximumSize = 128
 
     let taskID: String
@@ -29,7 +30,7 @@ struct GenerationFrameMetadata: Codable, Equatable, Sendable {
         self.frameID = frameID
     }
 
-    init(from decoder: any Decoder) throws {
+    public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         taskID = try values.decode(String.self, forKey: .taskID)
         frameID = try? values.decode(Int64.self, forKey: .frameID)
@@ -72,7 +73,8 @@ public struct RealtimeVideoFrame: @unchecked Sendable {
     let generationMetadata: GenerationFrameMetadata?
 
     /// Creates a realtime frame for display or recording.
-    init(
+    @_spi(RTCAdapter)
+    public init(
         pixelBuffer: CVPixelBuffer,
         presentationTimeStamp: CMTime,
         duration: CMTime = .invalid,

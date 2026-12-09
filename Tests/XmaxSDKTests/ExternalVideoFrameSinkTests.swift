@@ -11,7 +11,7 @@
 import CoreMedia
 import CoreVideo
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 final class ExternalVideoFrameSinkTests: XCTestCase {
     func testAudioRequiresOptInAndStopsWithBinding() throws {

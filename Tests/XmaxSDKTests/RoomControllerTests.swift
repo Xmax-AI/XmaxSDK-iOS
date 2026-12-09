@@ -10,7 +10,7 @@
 //
 
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 final class RoomControllerTests: XCTestCase {
     func testCancelledTargetSizeChangeDoesNotSendSignal() async throws {
@@ -291,6 +291,40 @@ final class RoomControllerTests: XCTestCase {
         restart.cancel()
         try await restart.value
         XCTAssertEqual(try rtc.controllerMessages.map { try decode($0)["event"] as? String }, ["start", "stop", "start"])
+        await controller.leave()
+    }
+
+    func testTRTCStopConfirmationForBusinessUserAllowsRestart() async throws {
+        let rtc = RtcManagingStub()
+        let controller = RoomController(rtcManager: rtc, redundantSignalingEnabled: false)
+        let format = RealtimeVideoFormat(width: 720, height: 1280, fps: 30)
+        let context = RealtimeContext(prompt: "test")
+        let join = RealtimeSessionConnection(
+            room: RoomJoinConfiguration(
+                roomID: "room-id",
+                userID: "rtc-user",
+                appID: "1400000000",
+                credentials: .trtc(userSig: "signature", privateMapKey: "key", businessUserID: "business-user")
+            ),
+            botName: "bot-user"
+        )
+        try await controller.join(connection: join, ensureActive: {})
+        try await controller.startGeneration(taskID: "previous", videoFormat: format, context: context)
+        try await controller.stopGeneration(taskID: "previous", confirmationSender: "bot-user")
+
+        let restarted = expectation(description: "TRTC restart submits start")
+        let restart = Task {
+            try await controller.startGeneration(taskID: "next", videoFormat: format, context: context)
+            restarted.fulfill()
+        }
+        let padding = String(repeating: "a", count: 1_100)
+        let confirmation = #"{"event":"video_stopped","uid":"previous","user_id":"business-user","data":"\#(padding)"}"#
+        for packet in try RtcMessageCodec.encode(confirmation, provider: .trtc).reversed() {
+            rtc.emitRoomMessage(sender: "bot-user", message: String(decoding: packet, as: UTF8.self))
+        }
+        await fulfillment(of: [restarted], timeout: 1)
+        restart.cancel()
+        try await restart.value
         await controller.leave()
     }
 }

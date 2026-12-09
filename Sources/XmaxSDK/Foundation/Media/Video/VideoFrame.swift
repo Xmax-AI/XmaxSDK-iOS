@@ -8,10 +8,12 @@
 //  Copyright (c) 2026 XMAX.AI PTE. LTD.
 //
 
+import CoreVideo
 import Foundation
 
 /// A video frame with owned pixel data and timing information.
-struct VideoFrame: Equatable, Sendable {
+@_spi(RTCAdapter)
+public struct VideoFrame: Equatable, Sendable {
 
     /// The buffer reuse identifier used to cache converted pixels.
     let bufferReuseID: UUID?
@@ -20,13 +22,21 @@ struct VideoFrame: Equatable, Sendable {
     let format: VideoFormat
 
     /// The timestamp on the shared media timeline, in microseconds.
-    let timestampUs: Int64
+    public let timestampUs: Int64
 
     /// The rotation needed for display.
     let rotation: VideoRotation
 
     /// The image's pixel planes.
     let planes: [VideoFramePlane]
+
+    /// The clockwise display rotation, in degrees.
+    public var rotationDegrees: Int { rotation.rawValue }
+
+    /// Copies the owned planes into a native pixel buffer.
+    public func makePixelBuffer() throws -> CVPixelBuffer {
+        try VideoFrameConverter.makePixelBuffer(self)
+    }
 
     /// Creates a video frame.
     ///

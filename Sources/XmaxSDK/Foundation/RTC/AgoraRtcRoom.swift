@@ -98,7 +98,9 @@ final class AgoraRtcRoom: RtcRoom, @unchecked Sendable {
         configuration: RoomJoinConfiguration
     ) throws {
         try platform.lock.withLock {
-            guard !isClosed, account == nil, configuration.roomID == roomID else {
+            guard !isClosed, account == nil, configuration.roomID == roomID,
+                case .agora(let token) = configuration.credentials
+            else {
                 throw XmaxError(
                     code: .rtcError,
                     message: "RTC room cannot be joined"
@@ -164,7 +166,7 @@ final class AgoraRtcRoom: RtcRoom, @unchecked Sendable {
 
             try AgoraRtcPlatform.checkResult(
                 platform.engine.joinChannelEx(
-                    byToken: configuration.token,
+                    byToken: token,
                     channelId: roomID,
                     userAccount: configuration.userID,
                     delegate: bridge,

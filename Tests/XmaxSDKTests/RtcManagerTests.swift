@@ -11,7 +11,7 @@
 
 import Foundation
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 final class RtcManagerTests: XCTestCase {
     func testInitializeIsIdempotentAndDestroyReleasesEngine() async throws {

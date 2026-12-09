@@ -11,7 +11,8 @@
 import Foundation
 
 /// A vendor-independent RTC room event.
-enum RtcRoomEvent: Sendable {
+@_spi(RTCAdapter)
+public enum RtcRoomEvent: Sendable {
 
     /// The RTC room connection succeeded.
     case joined
@@ -39,7 +40,8 @@ enum RtcRoomEvent: Sendable {
 }
 
 /// A vendor-independent room serving one connection.
-protocol RtcRoom: AnyObject, Sendable {
+@_spi(RTCAdapter)
+public protocol RtcRoom: AnyObject, Sendable {
 
     /// Sets the room event listener.
     ///

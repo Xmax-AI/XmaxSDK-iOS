@@ -12,7 +12,7 @@
 import CoreMedia
 import CoreVideo
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 final class RemoteVideoFramePipelineTests: XCTestCase {
     func testResetWaitsForSessionCloseAndInFlightProcessing() async throws {

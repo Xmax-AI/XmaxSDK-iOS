@@ -12,7 +12,7 @@
 import CoreGraphics
 import Foundation
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 final class ImageControllerTests: XCTestCase {
     func testLargeImageProducesCappedPreviewAndRtcFrames() async throws {

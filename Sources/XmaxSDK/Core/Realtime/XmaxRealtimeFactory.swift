@@ -56,8 +56,9 @@ enum XmaxRealtimeFactory {
     static func make(
         options: RealtimeConfiguration,
         apiService: any ApiServicing,
-        rtcManager: any RtcManaging = RtcManager()
+        rtcManager: (any RtcManaging)? = nil
     ) -> XmaxRealtimeComponents {
+        let rtcManager = rtcManager ?? RtcManager(provider: options.provider ?? .agora)
         let errorManager = XmaxRealtimeErrorManager()
         let mediaService = MediaService(model: options.model)
         let eventRelayService = RealtimeEventRelayService(apiService: apiService)
@@ -142,7 +143,10 @@ enum XmaxRealtimeFactory {
             interactionController: mediaController,
             renderController: renderController,
             streamController: streamController,
-            sessionService: RealtimeSessionService(apiService: apiService),
+            sessionService: RealtimeSessionService(
+                apiService: apiService,
+                requestedProvider: options.provider
+            ),
             mediaService: mediaService
         )
         connectionReference.manager = connectionManager

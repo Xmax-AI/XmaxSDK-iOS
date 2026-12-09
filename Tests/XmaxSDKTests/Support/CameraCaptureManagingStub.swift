@@ -10,7 +10,7 @@
 //
 
 import Foundation
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 final class CameraCaptureManagingStub: CameraCaptureManaging, @unchecked Sendable {
     enum Call: Equatable {

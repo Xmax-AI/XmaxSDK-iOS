@@ -15,10 +15,15 @@ let package = Package(
     name: "XmaxSDK",
     platforms: [.iOS(.v15)],
     products: [
-        .library(name: "XmaxSDK", targets: ["XmaxSDK"])
+        .library(name: "XmaxSDK", targets: ["XmaxSDK"]),
+        .library(name: "XmaxSDK-TRTC", targets: ["XmaxSDK_TRTC"])
+    ],
+    traits: [
+        .trait(name: "TRTC", description: "Enable Tencent RTC support.")
     ],
     dependencies: [
-        .package(url: "https://github.com/AgoraIO/AgoraRtcEngine_iOS.git", exact: "4.6.4")
+        .package(url: "https://github.com/AgoraIO/AgoraRtcEngine_iOS.git", exact: "4.6.4"),
+        .package(url: "https://github.com/Tencent-RTC/TRTC_SwiftPM.git", exact: "13.6.21648")
     ],
     targets: [
         .target(
@@ -29,6 +34,18 @@ let package = Package(
                 "QCloudCOSXML"
             ],
             path: "Sources/XmaxSDK"
+        ),
+        .target(
+            name: "XmaxSDK_TRTC",
+            dependencies: [
+                "XmaxSDK",
+                .product(
+                    name: "TRTC_SwiftPM",
+                    package: "TRTC_SwiftPM",
+                    condition: .when(traits: ["TRTC"])
+                )
+            ],
+            path: "Sources/XmaxSDK-TRTC"
         ),
         .binaryTarget(
             name: "QCloudCore",

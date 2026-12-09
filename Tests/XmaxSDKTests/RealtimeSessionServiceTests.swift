@@ -11,9 +11,57 @@
 
 import Foundation
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 final class RealtimeSessionServiceTests: XCTestCase {
+    func testTRTCRequiresTheAdapterAndUsesServiceRoomCredentials() async throws {
+        let previous = RtcAdapterRegistry.replaceTRTC(nil)
+        defer { RtcAdapterRegistry.replaceTRTC(previous) }
+        let payload = Data(
+            #"""
+            {
+              "sessionUid": "trtc-session",
+              "userUid": "business-user",
+              "modelExtra": {
+                "provider": "trtc",
+                "rtc_app_id": 1400000000,
+                "room_id": "trtc-room",
+                "rtc_user_id": "rtc-user",
+                "rtc_bot_id": "bot",
+                "user_sig": "signature",
+                "private_map_key_with_string_room_id": "room-key"
+              }
+            }
+            """#.utf8
+        )
+        let api = RealtimeApiServiceStub(responses: [.success(payload)])
+        let service = RealtimeSessionService(apiService: api, requestedProvider: .trtc)
+        do {
+            _ = try await service.createSession(modelID: "x2.2-preview")
+            XCTFail("Expected missing adapter error")
+        } catch {
+            XCTAssertEqual((error as? XmaxError)?.code, .rtcError)
+        }
+        XCTAssertTrue(api.requests.isEmpty)
+
+        RtcAdapterRegistry.registerTRTC(makeEngine: { nil }, destroyEngine: {})
+        let session = try await service.createSession(modelID: "x2.2-preview")
+        let body = try XCTUnwrap(api.requests.first?.body)
+        XCTAssertEqual(
+            try JSONSerialization.jsonObject(with: body) as? [String: String],
+            ["model": "x2.2-preview", "provider": "trtc"]
+        )
+        let connection = try XCTUnwrap(session.connection)
+        XCTAssertEqual(connection.room.appID, "1400000000")
+        XCTAssertEqual(connection.roomID, "trtc-room")
+        XCTAssertEqual(connection.userID, "rtc-user")
+        XCTAssertEqual(connection.botName, "bot")
+        XCTAssertEqual(
+            connection.room.credentials,
+            .trtc(userSig: "signature", privateMapKey: "room-key", businessUserID: "business-user")
+        )
+    }
+
     func testCreateSessionUsesPublicModelIdentifiers() async throws {
         XCTAssertEqual(
             RealtimeModel.allCases.map(\.rawValue),

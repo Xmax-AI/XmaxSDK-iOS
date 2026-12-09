@@ -10,7 +10,7 @@
 
 import Foundation
 
-/// Encodes signaling into Agora data-stream packets for server reassembly.
+/// Encodes signaling into provider packets for server reassembly.
 enum RtcMessageCodec {
 
     /// Encodes UTF-8 signaling as one packet or reassemblable JSON fragments.
@@ -21,7 +21,8 @@ enum RtcMessageCodec {
     ///
     /// - Throws: An error if the message is empty, exceeds limits, or cannot be encoded.
     static func encode(
-        _ message: String
+        _ message: String,
+        provider: RtcProvider = .agora
     ) throws -> [Data] {
         let bytes = Data(message.utf8)
         guard !bytes.isEmpty, bytes.count <= 256 * 1024 else {
@@ -67,6 +68,7 @@ enum RtcMessageCodec {
         return try chunks.enumerated().map { index, chunk in
             try JSONEncoder().encode(
                 Fragment(
+                    event: "__\(provider.rawValue)_chunk__",
                     eventId: eventID,
                     index: index,
                     count: chunks.count,
@@ -80,7 +82,7 @@ enum RtcMessageCodec {
     private struct Fragment: Encodable {
 
         /// The signaling fragmentation event name.
-        let event = "__agora_chunk__"
+        let event: String
 
         /// The identifier associating fragments of one message.
         let eventId: String
@@ -97,7 +99,11 @@ enum RtcMessageCodec {
 }
 
 /// An ordered signaling queue respecting data-stream packet and byte limits.
-final class RtcMessageQueue: @unchecked Sendable {
+@_spi(RTCAdapter)
+public final class RtcMessageQueue: @unchecked Sendable {
+
+    /// The provider determining the fragment envelope and limits.
+    private let provider: RtcProvider
 
     /// The operation submitting one packet.
     private let send: @Sendable (Data) throws -> Void
@@ -130,13 +136,18 @@ final class RtcMessageQueue: @unchecked Sendable {
     private var pendingMessages: [String: PendingMessage] = [:]
 
     /// Creates an ordered, rate-limited signaling queue.
-    init(
+    public init(
+        provider: RtcProvider = .agora,
         beforeSend: @escaping @Sendable () async throws -> Void = {},
         send: @escaping @Sendable (Data) throws -> Void,
         onFailure: @escaping @Sendable (XmaxError) -> Void
     ) {
+        self.provider = provider
         self.beforeSend = beforeSend
-        self.limiter = RateLimiter()
+        self.limiter = RateLimiter(
+            packetLimit: provider == .trtc ? 29 : 58,
+            byteLimit: provider == .trtc ? 8_000 : 29_000
+        )
         self.send = send
         self.onFailure = onFailure
     }
@@ -152,12 +163,12 @@ final class RtcMessageQueue: @unchecked Sendable {
     ///
     /// - Throws: An error if encoding fails or the queue is closed or full.
     @discardableResult
-    func enqueue(
+    public func enqueue(
         _ message: String,
         reportFailure: Bool = true,
         replacingPendingMessage key: String? = nil
     ) throws -> Task<Void, any Error> {
-        let packets = try RtcMessageCodec.encode(message)
+        let packets = try RtcMessageCodec.encode(message, provider: provider)
         return try lock.withLock {
             guard !closed else {
                 throw CancellationError()
@@ -271,7 +282,7 @@ final class RtcMessageQueue: @unchecked Sendable {
     /// Drops unsent coalescible messages without affecting active fragments or control messages.
     ///
     /// - Parameter key: The coalescing key, or `nil` for all coalescible messages.
-    func discardPendingMessages(
+    public func discardPendingMessages(
         key: String? = nil
     ) {
         lock.withLock {
@@ -290,7 +301,7 @@ final class RtcMessageQueue: @unchecked Sendable {
     /// Waits for messages already queued at the time of the call.
     ///
     /// - Throws: An error if sending fails or waiting is cancelled.
-    func flush() async throws {
+    public func flush() async throws {
         let pending = lock.withLock {
             lastTask
         }
@@ -328,7 +339,7 @@ final class RtcMessageQueue: @unchecked Sendable {
     }
 
     /// Closes the queue and cancels incomplete messages.
-    func close() {
+    public func close() {
         lock.withLock {
             closed = true
             tasks.values.forEach {
@@ -392,17 +403,26 @@ private extension RtcMessageQueue {
         }
     }
 
-    /// A sliding-window limiter with headroom below Agora packet and byte quotas.
+    /// A sliding-window limiter with headroom below the provider's send quotas.
     actor RateLimiter {
 
         /// The maximum number of messages submitted per second.
-        let packetLimit = 58
+        let packetLimit: Int
 
         /// The maximum payload bytes submitted per second.
-        let byteLimit = 29000
+        let byteLimit: Int
 
         /// The send timestamps and byte counts in the current window.
         var sent: [(time: UInt64, bytes: Int)] = []
+
+        /// Creates a limiter for the provider's packet and byte quotas.
+        init(
+            packetLimit: Int,
+            byteLimit: Int
+        ) {
+            self.packetLimit = packetLimit
+            self.byteLimit = byteLimit
+        }
 
         /// Waits for sufficient packet and byte quota.
         ///

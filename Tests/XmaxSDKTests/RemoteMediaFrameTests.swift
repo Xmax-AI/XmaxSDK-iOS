@@ -13,7 +13,7 @@ import CoreVideo
 import Foundation
 import XCTest
 @preconcurrency import AgoraRtcKit
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 final class RemoteMediaFrameTests: XCTestCase {
 

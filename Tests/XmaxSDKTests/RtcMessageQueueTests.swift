@@ -11,7 +11,7 @@
 
 import Foundation
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 final class RtcMessageQueueTests: XCTestCase {
     func testRecoverableConfigurationFailureDoesNotPoisonNextMessage() async throws {
