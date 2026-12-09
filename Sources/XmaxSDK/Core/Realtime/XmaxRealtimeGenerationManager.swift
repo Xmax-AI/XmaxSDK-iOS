@@ -137,7 +137,7 @@ actor XmaxRealtimeGenerationManager {
             try await renderController.waitUntilRemoteFrameReady()
             try ensureCurrent()
             try RealtimeStartup.current?.confirmFirstFrame()
-            try streamController.activateRemoteAudio()
+            try streamController.confirmFirstFrame(taskID: taskID)
             try ensureCurrent()
             currentContext = resolvedContext
             currentFaceRestoration = faceRestoration

@@ -2067,6 +2067,70 @@ final class XmaxRealtimeManagerTests: XCTestCase {
         await manager.close()
     }
 
+    func testRestartInSameRoomSkipsStopConfirmationForUnconfirmedFirstFrame() async throws {
+        let rtc = RtcManagingStub()
+        rtc.requiresMatchingTaskIDForFirstFrame = true
+        let manager = makeComponents(rtcManager: rtc).manager
+        addTeardownBlock { await manager.close() }
+        let localStream = try await manager.createExternalVideoStream(
+            source: RealtimeExternalVideoSourceStub()
+        )
+        let bot = RemoteStream(roomID: "room-id", userID: "bot-user")
+
+        let interrupted = Task {
+            try await manager.startGeneration(
+                localStream: localStream,
+                context: RealtimeContext(prompt: "interrupted")
+            )
+        }
+        defer { interrupted.cancel() }
+        await waitForEvent("start", rtcManager: rtc)
+        let start = try XCTUnwrap(decodedEvents(rtc).first { $0["event"] as? String == "start" })
+        let interruptedTaskID = try XCTUnwrap(start["uid"] as? String)
+        rtc.emitRemoteVideoAvailable(stream: bot)
+        await waitForRemoteFrameListener(rtcManager: rtc)
+        let connectedState = await manager.currentState
+        let sessionID = try XCTUnwrap(connectedState.sessionID)
+        XCTAssertEqual(connectedState.connectionState, .connected)
+
+        try await manager.stopGeneration()
+        let stop = try XCTUnwrap(decodedEvents(rtc).last { $0["event"] as? String == "stop" })
+        XCTAssertEqual(stop["uid"] as? String, interruptedTaskID)
+        do {
+            _ = try await interrupted.value
+            XCTFail("Expected startup to be cancelled while waiting for the first frame")
+        } catch {
+            XCTAssertEqual(XmaxError.from(error).code, .cancelled)
+        }
+
+        let restart = Task {
+            try await manager.startGeneration(
+                localStream: localStream,
+                context: RealtimeContext(prompt: "restart")
+            )
+        }
+        defer { restart.cancel() }
+        await waitForEventCount("start", count: 2, rtcManager: rtc)
+        let nextStart = try XCTUnwrap(decodedEvents(rtc).first {
+            $0["event"] as? String == "start" && $0["uid"] as? String != interruptedTaskID
+        })
+        let newTaskID = try XCTUnwrap(nextStart["uid"] as? String)
+        await waitForRemoteFrameListener(rtcManager: rtc)
+        try rtc.emitRemoteVideoFrame(
+            generationMetadata: .init(
+                taskID: newTaskID,
+                frameID: 1
+            )
+        )
+        _ = try await restart.value
+
+        let restartedState = await manager.currentState
+        XCTAssertEqual(restartedState.connectionState, .generating)
+        XCTAssertEqual(restartedState.sessionID, sessionID)
+        XCTAssertEqual(restartedState.taskID, newTaskID)
+        XCTAssertFalse(rtc.calls.contains(.leaveRoom))
+    }
+
     func testRoomListenerReportsVideoStoppedForAnInterruptedStartup() async throws {
         let components = makeComponents()
         let manager: any XmaxRealtimeManaging = components.manager

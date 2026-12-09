@@ -408,15 +408,21 @@ final class StreamController: StreamControlling, RtcEventListener,
         }
     }
 
-    /// Subscribes to generated audio after remote video is ready and keeps it enabled for the task.
+    /// Records the first-frame confirmation and enables result audio for the task.
     ///
-    /// - Throws: An error if the result stream is unconfirmed or RTC volume or subscription fails.
-    func activateRemoteAudio() throws {
+    /// - Throws: An error if the task or stream is unavailable or RTC audio setup fails.
+    func confirmFirstFrame(
+        taskID: String
+    ) throws {
         try operationLock.withLock {
-            let remoteStream: RemoteStream? = stateLock.withLock {
-                guard state.generationTask != nil else {
-                    return nil
+            let remoteStream = try stateLock.withLock {
+                guard state.generationTask?.id == taskID else {
+                    throw XmaxError(
+                        code: .cancelled,
+                        message: "Realtime generation task is no longer active"
+                    )
                 }
+                state.generationTask?.firstFrameConfirmed = true
                 return state.activeRemoteStream
             }
             guard let remoteStream else {
@@ -475,7 +481,7 @@ final class StreamController: StreamControlling, RtcEventListener,
         }
         try await roomController.stopGeneration(
             taskID: stopped.taskID,
-            confirmationSender: stopped.resultUserID
+            confirmationSender: stopped.confirmationSender
         )
         if let error = stopped.videoSuspensionError {
             throw error
@@ -843,11 +849,15 @@ final class StreamController: StreamControlling, RtcEventListener,
             localMediaFrameDispatcher.setStream(active: false)
             localFramePool = nil
             let stoppedState = stateLock.withLock { () -> (
-                waiter: GenerationWaiter?, audioUsers: Set<String>, resultUser: String?
+                waiter: GenerationWaiter?,
+                audioUsers: Set<String>,
+                confirmationSender: String?
             ) in
                 let waiter = state.generationWaiter
                 let remoteAudioUserIDs = state.subscribedRemoteAudioUserIDs
-                let resultUserID = state.generationTask?.resultUserID
+                let task = state.generationTask
+                let resultUserID = task?.resultUserID
+                let confirmationSender = task?.firstFrameConfirmed == true ? resultUserID : nil
                 if resultUserID != nil {
                     state.remoteVideoSuspended = true
                 }
@@ -855,7 +865,7 @@ final class StreamController: StreamControlling, RtcEventListener,
                 state.generationWaiter = nil
                 state.activeRemoteStream = nil
                 state.subscribedRemoteAudioUserIDs.removeAll()
-                return (waiter, remoteAudioUserIDs, resultUserID)
+                return (waiter, remoteAudioUserIDs, confirmationSender)
             }
 
             let videoSuspensionError: XmaxError?
@@ -869,7 +879,7 @@ final class StreamController: StreamControlling, RtcEventListener,
                 taskID: currentTaskID,
                 waiter: stoppedState.waiter,
                 remoteAudioUserIDs: stoppedState.audioUsers,
-                resultUserID: stoppedState.resultUser,
+                confirmationSender: stoppedState.confirmationSender,
                 videoSuspensionError: videoSuspensionError
             )
         }
@@ -1165,6 +1175,9 @@ private extension StreamController {
         /// The RTC user that published this task's result video.
         var resultUserID: String?
 
+        /// Whether this task's first result frame was confirmed.
+        var firstFrameConfirmed = false
+
         /// Whether audio should resume when this task's result stream is published again.
         var remoteAudioActivated = false
     }
@@ -1210,8 +1223,8 @@ private extension StreamController {
         /// The remote audio subscriptions to cancel.
         let remoteAudioUserIDs: Set<String>
 
-        /// The expected sender for the stopped task's confirmation.
-        let resultUserID: String?
+        /// The expected stop confirmation sender for a task that confirmed its first frame.
+        let confirmationSender: String?
 
         /// An error pausing video, with unsuccessful subscriptions retained for retry.
         let videoSuspensionError: XmaxError?

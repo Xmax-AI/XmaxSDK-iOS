@@ -206,10 +206,13 @@ protocol StreamControlling: Sendable {
         paddingContain: Bool
     ) async throws -> Task<Void, any Error>
 
-    /// Subscribes to generated audio after remote video is ready.
+    /// Records first-frame confirmation and subscribes to the task's result audio.
     ///
-    /// - Throws: An error if the result stream is unconfirmed or RTC volume or subscription fails.
-    func activateRemoteAudio() throws
+    /// - Parameter taskID: The generation task whose first frame was confirmed.
+    /// - Throws: An error if the task or stream is unavailable or RTC audio setup fails.
+    func confirmFirstFrame(
+        taskID: String
+    ) throws
 
     /// Sends an active task's condition update.
     ///

@@ -311,7 +311,7 @@ final class StreamControllerTests: XCTestCase {
                 subscribe: true
             )
         ))
-        try controller.activateRemoteAudio()
+        try controller.confirmFirstFrame(taskID: "task-id")
         XCTAssertTrue(rtcManager.calls.contains(
             .setRemoteAudioVolume(100, userID: "bot-user")
         ))
@@ -349,7 +349,7 @@ final class StreamControllerTests: XCTestCase {
         XCTAssertEqual(bindings, [stream, nil, stream])
         XCTAssertFalse(rtcManager.calls.contains(.subscribeRemoteAudio(userID: stream.userID, subscribe: true)))
 
-        try controller.activateRemoteAudio()
+        try controller.confirmFirstFrame(taskID: "task-id")
         rtcManager.emitRemoteVideoPublished(userID: stream.userID, published: false)
         try controller.setRemoteAudioVolume(0.6)
         let callsBeforeRecovery = rtcManager.calls.count
@@ -400,7 +400,7 @@ final class StreamControllerTests: XCTestCase {
                 userID: "bot-user"
             ))
         try await confirmation.value
-        try controller.activateRemoteAudio()
+        try controller.confirmFirstFrame(taskID: "task-id")
 
         let volumeIndex = try XCTUnwrap(rtcManager.calls.firstIndex(
             of: .setRemoteAudioVolume(35, userID: "bot-user")

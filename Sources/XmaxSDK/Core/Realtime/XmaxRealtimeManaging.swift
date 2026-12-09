@@ -453,8 +453,8 @@ public protocol XmaxRealtimeManaging: Sendable {
 
     /// Stops the current generation while preserving the RTC room and local preview.
     ///
-    /// This call waits for local cleanup and transmission of the stop signal. If the previous
-    /// task had a result stream, the next start waits for the service to confirm it has stopped.
+    /// This call waits for local cleanup and transmission of the stop signal. When the previous
+    /// task has a confirmed first frame, the next start waits for the service's stop confirmation.
     ///
     /// A pending generation is cancelled. If it was still joining, the incomplete connection is
     /// cancelled. A call without a connection or pending generation has no effect.
