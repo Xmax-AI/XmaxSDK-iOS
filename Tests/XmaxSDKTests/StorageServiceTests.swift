@@ -27,8 +27,13 @@ final class StorageServiceTests: XCTestCase {
             storageManager: storageManager
         )
 
+        let original = try Self.imageData(
+            width: 32,
+            height: 16,
+            type: .png
+        )
         let result = try await service.uploadImage(
-            data: Data("image-data".utf8),
+            data: original,
             fileName: " .示例 图_.png ",
             contentType: " image/png ",
             compression: false
@@ -39,7 +44,7 @@ final class StorageServiceTests: XCTestCase {
             [StorageApiRequest(method: .get, path: "/cos/sts", body: nil)]
         )
         let upload = try XCTUnwrap(storageManager.uploads.first)
-        XCTAssertEqual(upload.source, .data(Data("image-data".utf8)))
+        XCTAssertEqual(upload.source, .data(original))
         XCTAssertEqual(
             upload.objectKey,
             "uploads/1700000000000_fixed-id_示例_图_.png"
@@ -89,7 +94,7 @@ final class StorageServiceTests: XCTestCase {
         let upload = try XCTUnwrap(storageManager.uploads.first)
         XCTAssertEqual(upload.objectKey, "uploads/1700000000000_fixed-id_image.jpg")
         XCTAssertEqual(upload.contentType, "image/jpeg")
-        let jpeg = try Self.uploadedJPEG(upload.source)
+        let jpeg = try Self.uploadedImageData(upload.source, type: .jpeg)
         let image = try ImageManager().decode(jpeg)
         XCTAssertEqual(image.size, CGSize(width: 32, height: 16))
         let frame = try image.makeVideoFrame(width: 2, height: 2)
@@ -157,13 +162,84 @@ final class StorageServiceTests: XCTestCase {
         let upload = try XCTUnwrap(storageManager.uploads.first)
         XCTAssertEqual(upload.contentType, "image/jpeg")
         XCTAssertTrue(upload.objectKey.hasSuffix(".jpg"))
-        let jpeg = try Self.uploadedJPEG(upload.source)
+        let jpeg = try Self.uploadedImageData(upload.source, type: .jpeg)
         let image = try XCTUnwrap(CGImageSourceCreateWithData(jpeg as CFData, nil))
         let pixels = try XCTUnwrap(CGImageSourceCreateImageAtIndex(image, 0, nil))
         XCTAssertEqual(pixels.width, 1_018)
         XCTAssertEqual(pixels.height, 2_036)
         XCTAssertLessThanOrEqual(pixels.width * pixels.height, 1080 * 1920)
         XCTAssertEqual(apiService.requests.map(\.path), ["/cos/sts"])
+    }
+
+    func testUncompressedImageFileAppliesExifRotationAtFullResolution() async throws {
+        let fileURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension("jpg")
+        try Self.imageData(
+            width: 2_880,
+            height: 1_440,
+            type: .jpeg,
+            orientation: .right
+        ).write(to: fileURL)
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+
+        let storageManager = StorageManagerStub()
+        let service = makeService(
+            apiService: StorageApiServiceStub(responses: [.success(Self.storageCredentialPayload())]),
+            storageManager: storageManager
+        )
+        _ = try await service.uploadImageFile(
+            fileURL: fileURL,
+            compression: false
+        )
+
+        let upload = try XCTUnwrap(storageManager.uploads.first)
+        XCTAssertEqual(upload.contentType, "image/png")
+        XCTAssertTrue(upload.objectKey.hasSuffix(".png"))
+        let png = try Self.uploadedImageData(upload.source, type: .png)
+        let image = try XCTUnwrap(CGImageSourceCreateWithData(png as CFData, nil))
+        let pixels = try XCTUnwrap(CGImageSourceCreateImageAtIndex(image, 0, nil))
+        XCTAssertEqual(pixels.width, 1_440)
+        XCTAssertEqual(pixels.height, 2_880)
+        let properties = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [CFString: Any]
+        XCTAssertEqual((properties?[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1, 1)
+    }
+
+    func testUncompressedImageDataAppliesExifMirroringToPixels() async throws {
+        let original = try Self.imageData(
+            width: 32,
+            height: 16,
+            type: .jpeg,
+            orientation: .upMirrored
+        ) { context in
+            context.setFillColor(gray: 0, alpha: 1)
+            context.fill(CGRect(x: 0, y: 0, width: 16, height: 16))
+            context.setFillColor(gray: 1, alpha: 1)
+            context.fill(CGRect(x: 16, y: 0, width: 16, height: 16))
+        }
+        let storageManager = StorageManagerStub()
+        let service = makeService(
+            apiService: StorageApiServiceStub(responses: [.success(Self.storageCredentialPayload())]),
+            storageManager: storageManager
+        )
+        _ = try await service.uploadImage(
+            data: original,
+            fileName: "mirrored.jpg",
+            contentType: "image/jpeg",
+            compression: false
+        )
+
+        let upload = try XCTUnwrap(storageManager.uploads.first)
+        let png = try Self.uploadedImageData(upload.source, type: .png)
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(png as CFData, nil))
+        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        let frame = try CoreGraphicsDecodedImage(image: image).makeVideoFrame(
+            width: 32,
+            height: 16
+        )
+        let pixels = try XCTUnwrap(frame.planes.first).data
+        XCTAssertGreaterThan(pixels[8 * 4], 240)
+        XCTAssertLessThan(pixels[24 * 4], 16)
     }
 
     func testInvalidCompressedImageFailsBeforeRequestingCredentials() async {
@@ -342,7 +418,8 @@ private extension StorageServiceTests {
         width: Int,
         height: Int,
         type: UTType,
-        orientation: CGImagePropertyOrientation = .up
+        orientation: CGImagePropertyOrientation = .up,
+        draw: ((CGContext) -> Void)? = nil
     ) throws -> Data {
         let context = try XCTUnwrap(CGContext(
             data: nil,
@@ -354,6 +431,7 @@ private extension StorageServiceTests {
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ))
         context.clear(CGRect(x: 0, y: 0, width: width, height: height))
+        draw?(context)
         let image = try XCTUnwrap(context.makeImage())
         let data = NSMutableData()
         let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil))
@@ -363,12 +441,15 @@ private extension StorageServiceTests {
         return data as Data
     }
 
-    static func uploadedJPEG(_ source: StorageUploadSource) throws -> Data {
+    static func uploadedImageData(
+        _ source: StorageUploadSource,
+        type: UTType
+    ) throws -> Data {
         let data: Data? = if case .data(let bytes) = source { bytes } else { nil }
-        let jpeg = try XCTUnwrap(data)
-        let image = try XCTUnwrap(CGImageSourceCreateWithData(jpeg as CFData, nil))
-        XCTAssertEqual(CGImageSourceGetType(image) as String?, UTType.jpeg.identifier)
-        return jpeg
+        let bytes = try XCTUnwrap(data)
+        let image = try XCTUnwrap(CGImageSourceCreateWithData(bytes as CFData, nil))
+        XCTAssertEqual(CGImageSourceGetType(image) as String?, type.identifier)
+        return bytes
     }
 
     static func storageCredentialPayload() -> Data {

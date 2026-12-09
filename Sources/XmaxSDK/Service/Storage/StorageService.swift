@@ -416,12 +416,14 @@ private extension StorageService {
                 contentType: contentType,
                 mediaType: mediaType
             )
+            try Task.checkCancellation()
+            let imageSource = mediaType == .image ? makeImageSource(source) : nil
+            let baseName = (safeName as NSString).deletingPathExtension
             let uploadSource: StorageUploadSource
             let uploadName: String
             let uploadContentType: String
             if compression {
-                try Task.checkCancellation()
-                guard let imageSource = makeImageSource(source) else {
+                guard let imageSource else {
                     throw XmaxError(code: .mediaError, message: "Failed to decode image for upload")
                 }
                 let jpeg = try ImageManager().encodeJPEG(
@@ -429,15 +431,21 @@ private extension StorageService {
                     maximumPixels: 1080 * 1920,
                     quality: 0.90
                 )
-                try Task.checkCancellation()
                 uploadSource = .data(jpeg)
-                uploadName = (safeName as NSString).deletingPathExtension + ".jpg"
+                uploadName = baseName + ".jpg"
                 uploadContentType = "image/jpeg"
+            } else if let imageSource,
+                let png = try ImageManager().encodePNGWithCorrectedOrientation(imageSource)
+            {
+                uploadSource = .data(png)
+                uploadName = baseName + ".png"
+                uploadContentType = "image/png"
             } else {
                 uploadSource = source
                 uploadName = safeName
                 uploadContentType = contentType.trimmingCharacters(in: .whitespacesAndNewlines)
             }
+            try Task.checkCancellation()
 
             let byteCount = try sourceByteCount(uploadSource)
             let resolution = await readResolution(

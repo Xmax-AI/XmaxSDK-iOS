@@ -12,9 +12,10 @@ import Foundation
 
 /// An interface for uploading and downloading media files.
 ///
-/// Images default to JPEG quality 0.90 and are scaled proportionally above 1080 × 1920 pixels
-/// of area. JPEG encoding composites transparency onto white. Set `compression` to `false` to
-/// upload the original image. Set `safetyCheck` to verify the uploaded image.
+/// Image uploads apply EXIF orientation to the pixels. By default, compression scales images
+/// above 1080 × 1920 pixels of area proportionally and encodes JPEG at quality 0.90.
+/// JPEG encoding composites transparency onto white. With compression disabled, images
+/// requiring orientation correction use full-resolution PNG. Set `safetyCheck` to verify the upload.
 public protocol XmaxStorageManaging: Sendable {
 
     /// Uploads encoded image data.

@@ -13,7 +13,7 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Decodes images and encodes resized JPEGs using ImageIO.
+/// Decodes and encodes images with their orientation applied.
 final class ImageManager: ImageManaging, Sendable {
 
     /// Decodes image data and applies its orientation.
@@ -37,6 +37,26 @@ final class ImageManager: ImageManaging, Sendable {
         let (width, height, _) = try Self.imageMetadata(source)
         let image = try Self.decodeThumbnail(source, maximumPixelSize: max(width, height))
         return CoreGraphicsDecodedImage(image: image)
+    }
+
+    /// Encodes a full-resolution PNG when the image needs EXIF orientation correction.
+    ///
+    /// - Returns: The corrected PNG data, or `nil` when orientation metadata is unavailable or upright.
+    func encodePNGWithCorrectedOrientation(
+        _ source: CGImageSource
+    ) throws -> Data? {
+        guard let (width, height, orientation) = try? Self.imageMetadata(source),
+            (2...8).contains(orientation)
+        else { return nil }
+
+        let image = try Self.decodeThumbnail(
+            source,
+            maximumPixelSize: max(width, height)
+        )
+        return try Self.encode(
+            image,
+            type: .png
+        )
     }
 
     /// Encodes the first image as an orientation-corrected JPEG within a pixel area limit.
@@ -81,18 +101,14 @@ final class ImageManager: ImageManaging, Sendable {
         context.interpolationQuality = .high
         context.draw(image, in: bounds)
 
-        let output = NSMutableData()
-        guard let opaqueImage = context.makeImage(),
-            let destination = CGImageDestinationCreateWithData(output, UTType.jpeg.identifier as CFString, 1, nil)
-        else {
-            throw Self.processingError("Failed to create the JPEG encoder")
+        guard let opaqueImage = context.makeImage() else {
+            throw Self.processingError("Failed to create the upload image")
         }
-        let properties = [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary
-        CGImageDestinationAddImage(destination, opaqueImage, properties)
-        guard CGImageDestinationFinalize(destination) else {
-            throw Self.processingError("Failed to encode image as JPEG")
-        }
-        return output as Data
+        return try Self.encode(
+            opaqueImage,
+            type: .jpeg,
+            properties: [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary
+        )
     }
 
     /// Reads the encoded pixel dimensions and EXIF orientation of the first image.
@@ -137,6 +153,32 @@ final class ImageManager: ImageManaging, Sendable {
         }
 
         return image
+    }
+
+    /// Encodes a bitmap using the requested ImageIO format and options.
+    private static func encode(
+        _ image: CGImage,
+        type: UTType,
+        properties: CFDictionary? = nil
+    ) throws -> Data {
+        let output = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(
+            output,
+            type.identifier as CFString,
+            1,
+            nil
+        ) else {
+            throw Self.processingError("Failed to create the upload image encoder")
+        }
+        CGImageDestinationAddImage(
+            destination,
+            image,
+            properties
+        )
+        guard CGImageDestinationFinalize(destination) else {
+            throw Self.processingError("Failed to encode the upload image")
+        }
+        return output as Data
     }
 
     /// Creates an image processing error.
