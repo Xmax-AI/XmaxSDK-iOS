@@ -418,7 +418,6 @@ private extension StorageService {
             )
             try Task.checkCancellation()
             let imageSource = mediaType == .image ? makeImageSource(source) : nil
-            let baseName = (safeName as NSString).deletingPathExtension
             let uploadSource: StorageUploadSource
             let uploadName: String
             let uploadContentType: String
@@ -432,16 +431,11 @@ private extension StorageService {
                     quality: 0.90
                 )
                 uploadSource = .data(jpeg)
-                uploadName = baseName + ".jpg"
+                uploadName = (safeName as NSString).deletingPathExtension + ".jpg"
                 uploadContentType = "image/jpeg"
-            } else if let imageSource,
-                let png = try ImageManager().encodePNGWithCorrectedOrientation(imageSource)
-            {
-                uploadSource = .data(png)
-                uploadName = baseName + ".png"
-                uploadContentType = "image/png"
             } else {
-                uploadSource = source
+                let corrected = try imageSource.flatMap { try ImageManager().encodeWithCorrectedOrientation($0) }
+                uploadSource = corrected.map(StorageUploadSource.data) ?? source
                 uploadName = safeName
                 uploadContentType = contentType.trimmingCharacters(in: .whitespacesAndNewlines)
             }

@@ -14,8 +14,9 @@ import Foundation
 ///
 /// Image uploads apply EXIF orientation to the pixels. By default, compression scales images
 /// above 1080 × 1920 pixels of area proportionally and encodes JPEG at quality 0.90.
-/// JPEG encoding composites transparency onto white. With compression disabled, images
-/// requiring orientation correction use full-resolution PNG. Set `safetyCheck` to verify the upload.
+/// JPEG encoding composites transparency onto white. With compression disabled, orientation
+/// correction uses the original format and resolution. Correction requires system encoding support
+/// for that format. Set `safetyCheck` to verify the upload.
 public protocol XmaxStorageManaging: Sendable {
 
     /// Uploads encoded image data.

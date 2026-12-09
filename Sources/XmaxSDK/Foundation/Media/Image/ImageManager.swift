@@ -34,29 +34,47 @@ final class ImageManager: ImageManaging, Sendable {
         else {
             throw Self.processingError("Failed to create image source from data")
         }
-        let (width, height, _) = try Self.imageMetadata(source)
+        let (width, height, _) = try Self.imageMetadata(Self.imageProperties(source))
         let image = try Self.decodeThumbnail(source, maximumPixelSize: max(width, height))
         return CoreGraphicsDecodedImage(image: image)
     }
 
-    /// Encodes a full-resolution PNG when the image needs EXIF orientation correction.
+    /// Applies EXIF orientation at full resolution using the image's original format.
     ///
-    /// - Returns: The corrected PNG data, or `nil` when orientation metadata is unavailable or upright.
-    func encodePNGWithCorrectedOrientation(
+    /// - Returns: Corrected image data, or `nil` when the source needs no orientation correction.
+    /// - Throws: An error if the source cannot be decoded or written in its original format.
+    func encodeWithCorrectedOrientation(
         _ source: CGImageSource
     ) throws -> Data? {
-        guard let (width, height, orientation) = try? Self.imageMetadata(source),
-            (2...8).contains(orientation)
-        else { return nil }
+        let frames = (0..<CGImageSourceGetCount(source)).map { Self.imageProperties(source, at: $0) }
+        let needsCorrection = frames.contains { (2...8).contains(Self.imageOrientation($0)) }
+        guard needsCorrection else { return nil }
+        guard let sourceType = CGImageSourceGetType(source) else {
+            throw Self.processingError("Failed to determine the original image format")
+        }
 
-        let image = try Self.decodeThumbnail(
-            source,
-            maximumPixelSize: max(width, height)
-        )
         return try Self.encode(
-            image,
-            type: .png
-        )
+            type: sourceType,
+            imageCount: frames.count
+        ) { destination in
+            if frames.count > 1, let properties = CGImageSourceCopyProperties(source, nil) {
+                CGImageDestinationSetProperties(destination, properties)
+            }
+            for (index, properties) in frames.enumerated() {
+                try Task.checkCancellation()
+                let (width, height, _) = try Self.imageMetadata(properties)
+                let image = try Self.decodeThumbnail(
+                    source,
+                    maximumPixelSize: max(width, height),
+                    index: index
+                )
+                CGImageDestinationAddImage(
+                    destination,
+                    image,
+                    Self.correctedImageProperties(properties, image: image)
+                )
+            }
+        }
     }
 
     /// Encodes the first image as an orientation-corrected JPEG within a pixel area limit.
@@ -72,7 +90,7 @@ final class ImageManager: ImageManaging, Sendable {
         maximumPixels: Int,
         quality: Double
     ) throws -> Data {
-        let (width, height, orientation) = try Self.imageMetadata(source)
+        let (width, height, orientation) = try Self.imageMetadata(Self.imageProperties(source))
         let scale = min(1, sqrt(Double(maximumPixels) / (Double(width) * Double(height))))
         let targetWidth = max(1, min(maximumPixels, Int(Double(width) * scale)))
         let targetHeight = max(1, min(maximumPixels / targetWidth, Int(Double(height) * scale)))
@@ -104,38 +122,55 @@ final class ImageManager: ImageManaging, Sendable {
         guard let opaqueImage = context.makeImage() else {
             throw Self.processingError("Failed to create the upload image")
         }
-        return try Self.encode(
-            opaqueImage,
-            type: .jpeg,
-            properties: [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary
-        )
+        return try Self.encode(type: UTType.jpeg.identifier as CFString) { destination in
+            CGImageDestinationAddImage(
+                destination,
+                opaqueImage,
+                [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary
+            )
+        }
     }
 
-    /// Reads the encoded pixel dimensions and EXIF orientation of the first image.
-    private static func imageMetadata(_ source: CGImageSource) throws -> (Int, Int, Int) {
-        guard CGImageSourceGetCount(source) > 0,
-            let properties = CGImageSourceCopyPropertiesAtIndex(
-                source,
-                0,
-                nil
-            ) as? [CFString: Any],
-            let rawWidth = properties[
-                kCGImagePropertyPixelWidth
-            ] as? NSNumber,
-            let rawHeight = properties[
-                kCGImagePropertyPixelHeight
-            ] as? NSNumber,
+    /// Reads the properties attached to an image in the source.
+    private static func imageProperties(
+        _ source: CGImageSource,
+        at index: Int = 0
+    ) -> [CFString: Any] {
+        guard index < CGImageSourceGetCount(source) else { return [:] }
+        return CGImageSourceCopyPropertiesAtIndex(
+            source,
+            index,
+            nil
+        ) as? [CFString: Any] ?? [:]
+    }
+
+    /// Returns the encoded pixel dimensions and EXIF orientation.
+    private static func imageMetadata(
+        _ properties: [CFString: Any]
+    ) throws -> (Int, Int, Int) {
+        guard let rawWidth = properties[kCGImagePropertyPixelWidth] as? NSNumber,
+            let rawHeight = properties[kCGImagePropertyPixelHeight] as? NSNumber,
             rawWidth.intValue > 0, rawHeight.intValue > 0
         else {
             throw Self.processingError("Failed to read image metadata")
         }
 
-        let orientation = (properties[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
-        return (rawWidth.intValue, rawHeight.intValue, orientation)
+        return (rawWidth.intValue, rawHeight.intValue, imageOrientation(properties))
     }
 
-    /// Decodes the first image with its orientation applied and its maximum dimension bounded.
-    private static func decodeThumbnail(_ source: CGImageSource, maximumPixelSize: Int) throws -> CGImage {
+    /// Returns the EXIF orientation, defaulting to upright.
+    private static func imageOrientation(
+        _ properties: [CFString: Any]
+    ) -> Int {
+        (properties[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+    }
+
+    /// Decodes an image with its orientation applied and its maximum dimension bounded.
+    private static func decodeThumbnail(
+        _ source: CGImageSource,
+        maximumPixelSize: Int,
+        index: Int = 0
+    ) throws -> CGImage {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
@@ -145,7 +180,7 @@ final class ImageManager: ImageManaging, Sendable {
         guard maximumPixelSize > 0,
             let image = CGImageSourceCreateThumbnailAtIndex(
                 source,
-                0,
+                index,
                 options as CFDictionary
             )
         else {
@@ -155,26 +190,45 @@ final class ImageManager: ImageManaging, Sendable {
         return image
     }
 
-    /// Encodes a bitmap using the requested ImageIO format and options.
+    /// Updates the frame's dimensions and orientation tags to describe the corrected pixels.
+    private static func correctedImageProperties(
+        _ properties: [CFString: Any],
+        image: CGImage
+    ) -> CFDictionary {
+        var corrected = properties
+        corrected[kCGImagePropertyOrientation] = CGImagePropertyOrientation.up.rawValue
+        corrected[kCGImagePropertyPixelWidth] = image.width
+        corrected[kCGImagePropertyPixelHeight] = image.height
+        corrected[kCGImageDestinationLossyCompressionQuality] = 1.0
+
+        if var tiff = corrected[kCGImagePropertyTIFFDictionary] as? [CFString: Any] {
+            tiff[kCGImagePropertyTIFFOrientation] = CGImagePropertyOrientation.up.rawValue
+            corrected[kCGImagePropertyTIFFDictionary] = tiff
+        }
+        if var exif = corrected[kCGImagePropertyExifDictionary] as? [CFString: Any] {
+            exif[kCGImagePropertyExifPixelXDimension] = image.width
+            exif[kCGImagePropertyExifPixelYDimension] = image.height
+            corrected[kCGImagePropertyExifDictionary] = exif
+        }
+        return corrected as CFDictionary
+    }
+
+    /// Writes the supplied images in the requested format.
     private static func encode(
-        _ image: CGImage,
-        type: UTType,
-        properties: CFDictionary? = nil
+        type: CFString,
+        imageCount: Int = 1,
+        addImages: (CGImageDestination) throws -> Void
     ) throws -> Data {
         let output = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(
             output,
-            type.identifier as CFString,
-            1,
+            type,
+            imageCount,
             nil
         ) else {
-            throw Self.processingError("Failed to create the upload image encoder")
+            throw Self.processingError("Cannot write image format \(type)")
         }
-        CGImageDestinationAddImage(
-            destination,
-            image,
-            properties
-        )
+        try addImages(destination)
         guard CGImageDestinationFinalize(destination) else {
             throw Self.processingError("Failed to encode the upload image")
         }
