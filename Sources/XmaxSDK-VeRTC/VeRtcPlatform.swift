@@ -26,8 +26,8 @@ final class VeRtcPlatform: RtcPlatform, @unchecked Sendable {
     /// The engine owned by this lease.
     let engine: ByteRTCEngine
 
-    /// VeRTC confirms startup with a decoded frame tagged with the current task ID.
-    let requiresMatchingTaskIDForFirstFrame = true
+    /// VeRTC confirms startup with a decoded result frame.
+    let requiresMatchingTaskIDForFirstFrame = false
 
     /// The room currently using the engine.
     private var activeRoom: VeRtcRoom?

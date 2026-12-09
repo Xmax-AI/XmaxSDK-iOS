@@ -64,7 +64,7 @@ final class RenderController: RenderControlling {
     /// The current rendering revision.
     private var renderingToken: UInt64 = 0
 
-    /// The SEI task ID required to confirm the first processed frame, when applicable.
+    /// The active task ID used to reject result frames tagged for another task.
     private var expectedGenerationTaskID: String?
 
     /// The remote frame processing and interpolation pipeline.
@@ -178,11 +178,10 @@ final class RenderController: RenderControlling {
 
     /// Invalidates prior frame readiness before the new task starts signaling.
     func prepareRemoteGeneration(taskID: String) throws {
-        let expected = rtcManager.requiresMatchingTaskIDForFirstFrame ? taskID : nil
         if let activeRemoteFrameStream {
             try deactivateRemoteFrames(for: activeRemoteFrameStream)
         }
-        expectedGenerationTaskID = expected
+        expectedGenerationTaskID = taskID
         refreshRenderingToken()
     }
 
@@ -577,8 +576,9 @@ private extension RenderController {
         guard outputToken == renderingToken else {
             return
         }
-        if let expectedGenerationTaskID,
-            latestRemoteFrame == nil,
+        if latestRemoteFrame == nil,
+            let expectedGenerationTaskID,
+            rtcManager.requiresMatchingTaskIDForFirstFrame,
             frame.generationMetadata?.taskID != expectedGenerationTaskID
         {
             return

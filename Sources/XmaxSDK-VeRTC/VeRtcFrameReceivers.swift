@@ -10,6 +10,9 @@
 import CoreMedia
 import CoreVideo
 import Foundation
+#if DEBUG
+import OSLog
+#endif
 @preconcurrency import VolcEngineRTC
 @_spi(RTCAdapter) import XmaxSDK
 
@@ -31,6 +34,17 @@ final class VeRtcVideoReceiver: NSObject, ByteRTCVideoSinkDelegate, @unchecked S
     /// Whether this binding can still deliver frames.
     private var active = true
 
+    #if DEBUG
+    /// The logger for the first native callback of each binding.
+    private static let logger = Logger(
+        subsystem: "ai.xmax.XmaxSDK",
+        category: "RTC"
+    )
+
+    /// Whether this binding has logged its first native frame.
+    private var reportedFirstFrame = false
+    #endif
+
     /// Creates the frame receiver for one native publication.
     init(
         streamID: String,
@@ -50,11 +64,25 @@ final class VeRtcVideoReceiver: NSObject, ByteRTCVideoSinkDelegate, @unchecked S
         _ frame: any ByteRTCVideoFrame
     ) {
         let timestamp = CMClockGetTime(CMClockGetHostTimeClock())
-        guard lock.withLock({ active }), let source = frame.cvpixelbuffer,
-            let pixels = copier.copy(source)
-        else { return }
-        let metadata = frame.seiData.flatMap(GenerationFrameMetadata.decode)
         guard lock.withLock({ active }) else { return }
+        let pixels = frame.cvpixelbuffer.flatMap(copier.copy)
+        let sei = frame.seiData
+        let metadata = sei.flatMap(GenerationFrameMetadata.decode)
+        #if DEBUG
+        let firstFrame = lock.withLock {
+            guard active, !reportedFirstFrame else { return false }
+            reportedFirstFrame = true
+            return true
+        }
+        if firstFrame {
+            let picture = pixels == nil ? "不可用" : "可用"
+            let taskID = metadata == nil ? "无" : "有"
+            Self.logger.notice(
+                "[Xmax][RTC] VeRTC 首个解码帧 \(frame.width)×\(frame.height)，画面\(picture, privacy: .public)，SEI \(sei?.count ?? 0) 字节，任务 ID \(taskID, privacy: .public)"
+            )
+        }
+        #endif
+        guard let pixels, lock.withLock({ active }) else { return }
         listener(
             RealtimeVideoFrame(
                 pixelBuffer: pixels,

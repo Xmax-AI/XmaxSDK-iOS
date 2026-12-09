@@ -226,6 +226,36 @@ final class RenderControllerTests: XCTestCase {
         try await readiness.value
     }
 
+    func testFirstFrameCanBeUntaggedWhenTaskIDIsOptional() async throws {
+        let rtcManager = RtcManagingStub()
+        let controller = RenderController(
+            rtcManager: rtcManager,
+            frameInterpolationEnabled: false,
+            remoteFrameReadyTimeoutNanoseconds: 1_000_000_000
+        )
+        try controller.prepareRemoteGeneration(taskID: "current")
+        try controller.setRemoteStream(RemoteStream(roomID: "room-id", userID: "bot-user"))
+
+        let stale = expectation(description: "No frame from an explicitly different task")
+        stale.isInverted = true
+        let untagged = expectation(description: "Untagged first frame received")
+        try controller.setRemoteMediaFrameListener { frame in
+            if frame.taskID == nil {
+                untagged.fulfill()
+            } else {
+                stale.fulfill()
+            }
+        }
+        let readiness = Task { try await controller.waitUntilRemoteFrameReady() }
+        defer { readiness.cancel() }
+        try rtcManager.emitRemoteVideoFrame(generationMetadata: .init(taskID: "old", frameID: 7))
+        await fulfillment(of: [stale], timeout: 0.1)
+
+        try rtcManager.emitRemoteVideoFrame(presentationTimeStamp: CMTime(value: 1, timescale: 24))
+        await fulfillment(of: [untagged], timeout: 1)
+        try await readiness.value
+    }
+
     func testClearingRemoteMediaListenerStopsVideoDelivery() async throws {
         let rtcManager = RtcManagingStub()
         let controller = RenderController(rtcManager: rtcManager)
