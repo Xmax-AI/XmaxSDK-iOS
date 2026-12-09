@@ -45,18 +45,23 @@ final class VeRtcVideoReceiver: NSObject, ByteRTCVideoSinkDelegate, @unchecked S
         lock.withLock { active = false }
     }
 
-    /// Delivers decoded video on the local clock shared with remote PCM callbacks.
+    /// Delivers decoded video and its SEI on the clock shared with remote PCM callbacks.
     func onFrame(
         _ frame: any ByteRTCVideoFrame
     ) {
         let timestamp = CMClockGetTime(CMClockGetHostTimeClock())
         guard lock.withLock({ active }), let source = frame.cvpixelbuffer,
-            let pixels = copier.copy(source), lock.withLock({ active })
+            let pixels = copier.copy(source)
         else { return }
-        listener(RealtimeVideoFrame(
-            pixelBuffer: pixels,
-            presentationTimeStamp: timestamp
-        ))
+        let metadata = frame.seiData.flatMap(GenerationFrameMetadata.decode)
+        guard lock.withLock({ active }) else { return }
+        listener(
+            RealtimeVideoFrame(
+                pixelBuffer: pixels,
+                presentationTimeStamp: timestamp,
+                generationMetadata: metadata
+            )
+        )
     }
 }
 

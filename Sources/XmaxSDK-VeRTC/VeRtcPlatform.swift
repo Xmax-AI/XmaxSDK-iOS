@@ -26,8 +26,8 @@ final class VeRtcPlatform: RtcPlatform, @unchecked Sendable {
     /// The engine owned by this lease.
     let engine: ByteRTCEngine
 
-    /// VeRTC confirms startup with a decoded result frame.
-    let requiresMatchingTaskIDForFirstFrame = false
+    /// VeRTC confirms startup with a decoded frame tagged with the current task ID.
+    let requiresMatchingTaskIDForFirstFrame = true
 
     /// The room currently using the engine.
     private var activeRoom: VeRtcRoom?
@@ -131,7 +131,13 @@ final class VeRtcPlatform: RtcPlatform, @unchecked Sendable {
         }
     }
 
-    /// Submits the frame with its capture timestamp and orientation.
+    /// Submits the frame with its generation identity in SEI.
+    ///
+    /// - Parameters:
+    ///   - frame: The SDK video frame.
+    ///   - generationMetadata: The task and input-frame identity.
+    /// - Returns: Whether VeRTC accepted the frame.
+    /// - Throws: An error if conversion or submission fails.
     func pushExternalVideoFrame(
         _ frame: VideoFrame,
         generationMetadata: GenerationFrameMetadata
@@ -149,6 +155,7 @@ final class VeRtcPlatform: RtcPlatform, @unchecked Sendable {
             value: frame.timestampUs,
             timescale: 1_000_000
         )
+        input.seiData = generationMetadata.encode()
         return try lock.withLock {
             let result = withExtendedLifetime(pixels) {
                 engine.pushExternalVideoFrame(input)
