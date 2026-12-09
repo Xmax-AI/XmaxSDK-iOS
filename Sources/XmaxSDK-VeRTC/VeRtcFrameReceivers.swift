@@ -1,0 +1,149 @@
+//
+//  VeRtcFrameReceivers.swift
+//  XmaxSDK
+//
+//  Author: 翁跃庭 (Yueting Weng)
+//  GitHub: https://github.com/Xmax-AI/XmaxSDK-iOS
+//  Copyright (c) 2026 XMAX.AI PTE. LTD.
+//
+
+import CoreMedia
+import CoreVideo
+import Foundation
+@preconcurrency import VolcEngineRTC
+@_spi(RTCAdapter) import XmaxSDK
+
+/// Copies decoded frames into buffers owned by the shared renderer.
+final class VeRtcVideoReceiver: NSObject, ByteRTCVideoSinkDelegate, @unchecked Sendable {
+
+    /// The native publication associated with this binding.
+    let streamID: String
+
+    /// The receiver for owned result frames.
+    private let listener: RtcRemoteVideoFrameListener
+
+    /// The pixel buffer pool for callback frames.
+    private let copier = RtcPixelBufferCopier()
+
+    /// Serializes binding invalidation with frame delivery checks.
+    private let lock = NSLock()
+
+    /// Whether this binding can still deliver frames.
+    private var active = true
+
+    /// Creates the frame receiver for one native publication.
+    init(
+        streamID: String,
+        listener: @escaping RtcRemoteVideoFrameListener
+    ) {
+        self.streamID = streamID
+        self.listener = listener
+    }
+
+    /// Rejects frames from a replaced or closed binding.
+    func invalidate() {
+        lock.withLock { active = false }
+    }
+
+    /// Delivers decoded video on the local clock shared with remote PCM callbacks.
+    func onFrame(
+        _ frame: any ByteRTCVideoFrame
+    ) {
+        let timestamp = CMClockGetTime(CMClockGetHostTimeClock())
+        guard lock.withLock({ active }), let source = frame.cvpixelbuffer,
+            let pixels = copier.copy(source), lock.withLock({ active })
+        else { return }
+        listener(RealtimeVideoFrame(
+            pixelBuffer: pixels,
+            presentationTimeStamp: timestamp
+        ))
+    }
+}
+
+/// Delivers per-user PCM before VeRTC mixes it for playback.
+final class VeRtcAudioReceiver: NSObject, ByteRTCAudioFrameObserver, @unchecked Sendable {
+
+    /// The room whose main audio streams can deliver frames.
+    private let roomID: String
+
+    /// Protects the active stream IDs and listeners on VeRTC audio threads.
+    private let lock = NSLock()
+
+    /// The current native audio stream per user.
+    private var streams: [String: String] = [:]
+
+    /// The PCM listeners per user.
+    private var listeners: [String: RtcRemoteAudioFrameListener] = [:]
+
+    /// Creates the observer for one room.
+    init(
+        roomID: String
+    ) {
+        self.roomID = roomID
+    }
+
+    /// Updates the stream identity used to reject superseded callback frames.
+    func setStreamID(
+        _ streamID: String?,
+        for userID: String
+    ) {
+        lock.withLock { streams[userID] = streamID }
+    }
+
+    /// Installs or clears a PCM callback for one user.
+    func setListener(
+        _ listener: RtcRemoteAudioFrameListener?,
+        for userID: String
+    ) {
+        lock.withLock { listeners[userID] = listener }
+    }
+
+    /// Clears observers before the native room is destroyed.
+    func invalidate() {
+        lock.withLock {
+            listeners.removeAll()
+            streams.removeAll()
+        }
+    }
+
+    /// Copies a borrowed PCM packet and timestamps it on the video callback clock.
+    func onRemoteUserAudioFrame(
+        _ streamID: String,
+        info: ByteRTCStreamInfo,
+        audioFrame: ByteRTCAudioFrame
+    ) {
+        let timestamp = CMClockGetTime(CMClockGetHostTimeClock()).convertScale(1_000, method: .default)
+        guard info.roomId == roomID, !info.isScreen,
+            let listener = lock.withLock({ streams[info.userId] == streamID ? listeners[info.userId] : nil })
+        else { return }
+
+        let data = audioFrame.buffer.withUnsafeBytes { Data($0) }
+        listener(RtcRemoteAudioFrame(
+            data: data,
+            sampleRate: audioFrame.sampleRate.rawValue,
+            channels: audioFrame.channel.rawValue,
+            samplesPerChannel: Int(audioFrame.samples),
+            renderTimeMs: timestamp.value
+        ))
+    }
+
+    /// Ignores the local microphone callback.
+    func onRecord(
+        _ audioFrame: ByteRTCAudioFrame
+    ) {}
+
+    /// Ignores the mixed remote audio callback.
+    func onPlaybackAudioFrame(
+        _ audioFrame: ByteRTCAudioFrame
+    ) {}
+
+    /// Ignores the combined local and remote audio callback.
+    func onMixedAudioFrame(
+        _ audioFrame: ByteRTCAudioFrame
+    ) {}
+
+    /// Ignores the combined microphone and file audio callback.
+    func onCaptureMixedAudioFrame(
+        _ audioFrame: ByteRTCAudioFrame
+    ) {}
+}

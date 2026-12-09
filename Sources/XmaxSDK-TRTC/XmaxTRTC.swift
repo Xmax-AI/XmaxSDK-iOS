@@ -16,7 +16,8 @@ public enum XmaxTRTC {
 
     /// Registers TRTC before creating a local stream with a TRTC realtime manager.
     public static func register() {
-        RtcAdapterRegistry.registerTRTC(
+        RtcAdapterRegistry.register(
+            provider: .trtc,
             makeEngine: { TrtcRtcPlatform(cloud: TRTCCloud.sharedInstance()) },
             destroyEngine: { TRTCCloud.destroySharedInstance() }
         )

@@ -59,8 +59,8 @@ final class RealtimeSessionService: RealtimeSessionServicing, @unchecked Sendabl
     func createSession(
         modelID: String
     ) async throws -> RealtimeSession {
-        if requestedProvider == .trtc {
-            _ = try RtcAdapterRegistry.requireTRTC()
+        if let requestedProvider, requestedProvider != .agora {
+            _ = try RtcAdapterRegistry.requireAdapter(for: requestedProvider)
         }
         let payload = try await apiService.post(
             "/session",
@@ -569,10 +569,7 @@ private extension RealtimeSessionService {
             return nil
         }
 
-        guard let roomID = nonEmpty(payload.roomID),
-            let userID = nonEmpty(payload.userID),
-            let appID = nonEmpty(payload.appID)
-        else {
+        guard let roomID = nonEmpty(payload.roomID), let appID = nonEmpty(payload.appID) else {
             return nil
         }
 
@@ -584,10 +581,12 @@ private extension RealtimeSessionService {
 
         let credentials: RtcJoinCredentials
         let botName: String?
+        let userID: String
         switch providerID {
         case RtcProvider.trtc.rawValue:
             guard requestedProvider == .trtc,
                 let numericAppID = UInt32(appID), numericAppID > 0,
+                let rtcUser = nonEmpty(payload.userID),
                 let userSignature = nonEmpty(payload.userSignature),
                 let privateMapKey = nonEmpty(payload.privateMapKey)
             else { return nil }
@@ -597,13 +596,24 @@ private extension RealtimeSessionService {
                 businessUserID: nonEmpty(payload.businessUserID) ?? sessionUserID
             )
             botName = nonEmpty(payload.botName) ?? nonEmpty(payload.legacyBotName)
+            userID = rtcUser
+        case RtcProvider.vertc.rawValue:
+            guard requestedProvider == .vertc,
+                let rtcUser = nonEmpty(payload.businessUserID) ?? sessionUserID,
+                let token = nonEmpty(payload.token)
+            else { return nil }
+            credentials = .vertc(token: token)
+            botName = nonEmpty(payload.legacyBotName) ?? nonEmpty(payload.botName)
+            userID = rtcUser
         case RtcProvider.agora.rawValue, nil:
             guard appID == RtcEngineManager.defaultAppID,
+                let rtcUser = nonEmpty(payload.userID),
                 let token = nonEmpty(payload.token),
                 let resultUserID = nonEmpty(payload.botName)
             else { return nil }
             credentials = .agora(token: token)
             botName = resultUserID
+            userID = rtcUser
         default:
             return nil
         }

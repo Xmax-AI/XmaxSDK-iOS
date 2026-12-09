@@ -15,8 +15,8 @@ import XCTest
 
 final class RealtimeSessionServiceTests: XCTestCase {
     func testTRTCRequiresTheAdapterAndUsesServiceRoomCredentials() async throws {
-        let previous = RtcAdapterRegistry.replaceTRTC(nil)
-        defer { RtcAdapterRegistry.replaceTRTC(previous) }
+        let previous = RtcAdapterRegistry.replace(nil, for: .trtc)
+        defer { RtcAdapterRegistry.replace(previous, for: .trtc) }
         let payload = Data(
             #"""
             {
@@ -44,7 +44,7 @@ final class RealtimeSessionServiceTests: XCTestCase {
         }
         XCTAssertTrue(api.requests.isEmpty)
 
-        RtcAdapterRegistry.registerTRTC(makeEngine: { nil }, destroyEngine: {})
+        RtcAdapterRegistry.register(provider: .trtc, makeEngine: { nil }, destroyEngine: {})
         let session = try await service.createSession(modelID: "x2.2-preview")
         let body = try XCTUnwrap(api.requests.first?.body)
         XCTAssertEqual(
@@ -83,6 +83,64 @@ final class RealtimeSessionServiceTests: XCTestCase {
                 ["model": modelID]
             )
         }
+    }
+
+    func testVeRTCRequiresItsAdapterAndUsesTheBusinessUserForRoomJoin() async throws {
+        let previous = RtcAdapterRegistry.replace(nil, for: .vertc)
+        defer { RtcAdapterRegistry.replace(previous, for: .vertc) }
+        let api = RealtimeApiServiceStub(responses: [
+            .success(Data(#"""
+                {
+                  "sessionUid": "vertc-session",
+                  "userUid": "session-user",
+                  "modelExtra": {
+                    "provider": "vertc",
+                    "rtc_app_id": "vertc-app",
+                    "room_id": "vertc-room",
+                    "room_token": "token",
+                    "user_id": "room-user",
+                    "bot_name": "result-user"
+                  }
+                }
+                """#.utf8)),
+            .success(Data(#"""
+                {
+                  "sessionUid": "vertc-session-2",
+                  "userUid": "session-user",
+                  "modelExtra": {
+                    "provider": "vertc",
+                    "rtc_app_id": "vertc-app",
+                    "room_id": "vertc-room-2",
+                    "room_token": "token"
+                  }
+                }
+                """#.utf8))
+        ])
+        let service = RealtimeSessionService(apiService: api, requestedProvider: .vertc)
+        do {
+            _ = try await service.createSession(modelID: "x2.2-preview")
+            XCTFail("Expected missing adapter error")
+        } catch {
+            XCTAssertEqual((error as? XmaxError)?.code, .rtcError)
+        }
+        XCTAssertTrue(api.requests.isEmpty)
+
+        RtcAdapterRegistry.register(provider: .vertc, makeEngine: { nil }, destroyEngine: {})
+        let session = try await service.createSession(modelID: "x2.2-preview")
+        let body = try XCTUnwrap(api.requests.first?.body)
+        XCTAssertEqual(
+            try JSONSerialization.jsonObject(with: body) as? [String: String],
+            ["model": "x2.2-preview", "provider": "vertc"]
+        )
+        let connection = try XCTUnwrap(session.connection)
+        XCTAssertEqual(connection.room.appID, "vertc-app")
+        XCTAssertEqual(connection.roomID, "vertc-room")
+        XCTAssertEqual(connection.userID, "room-user")
+        XCTAssertEqual(connection.botName, "result-user")
+        XCTAssertEqual(connection.room.credentials, .vertc(token: "token"))
+
+        let fallback = try await service.createSession(modelID: "x2.2-preview")
+        XCTAssertEqual(fallback.connection?.userID, "session-user")
     }
 
     func testInvalidAgoraAppIDClosesCreatedSessionAndPreservesOriginalError() async throws {

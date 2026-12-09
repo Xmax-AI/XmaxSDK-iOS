@@ -13,6 +13,9 @@ import Foundation
 /// Encodes signaling into provider packets for server reassembly.
 enum RtcMessageCodec {
 
+    /// The largest VeRTC room message with advanced signaling enabled.
+    static let veRtcMaximumMessageSize = 64 * 1024
+
     /// Encodes UTF-8 signaling as one packet or reassemblable JSON fragments.
     ///
     /// - Parameter message: The complete room message.
@@ -25,13 +28,14 @@ enum RtcMessageCodec {
         provider: RtcProvider = .agora
     ) throws -> [Data] {
         let bytes = Data(message.utf8)
-        guard !bytes.isEmpty, bytes.count <= 256 * 1024 else {
+        let maxSize = provider == .vertc ? veRtcMaximumMessageSize : 256 * 1024
+        guard !bytes.isEmpty, bytes.count <= maxSize else {
             throw XmaxError(
                 code: .invalidConfiguration,
-                message: "RTC room message must contain between 1 and 262144 bytes"
+                message: "RTC room message must contain between 1 and \(maxSize) bytes"
             )
         }
-        if bytes.count <= 800 {
+        if provider == .vertc || bytes.count <= 800 {
             return [bytes]
         }
 
@@ -144,9 +148,14 @@ public final class RtcMessageQueue: @unchecked Sendable {
     ) {
         self.provider = provider
         self.beforeSend = beforeSend
+        let byteLimit = switch provider {
+        case .agora: 29_000
+        case .trtc: 8_000
+        case .vertc: RtcMessageCodec.veRtcMaximumMessageSize
+        }
         self.limiter = RateLimiter(
             packetLimit: provider == .trtc ? 29 : 58,
-            byteLimit: provider == .trtc ? 8_000 : 29_000
+            byteLimit: byteLimit
         )
         self.send = send
         self.onFailure = onFailure

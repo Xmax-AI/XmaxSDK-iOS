@@ -17,9 +17,12 @@ public enum RtcProvider: String, Sendable {
 
     /// The Tencent transport supplied by the optional TRTC adapter.
     case trtc
+
+    /// The Volcengine transport supplied by the optional VeRTC adapter.
+    case vertc
 }
 
-/// Registers the process-wide TRTC engine factory.
+/// Registers the optional RTC engine factories.
 @_spi(RTCAdapter)
 public enum RtcAdapterRegistry {
 
@@ -37,39 +40,60 @@ public enum RtcAdapterRegistry {
         /// Serializes factory changes.
         let lock = NSLock()
 
-        /// The factory registered by the adapter.
-        var factory: Factory?
+        /// Factories registered by provider.
+        var factories: [RtcProvider: Factory] = [:]
     }
 
-    /// The optional TRTC factory.
-    private static let trtc = Registration()
+    /// The process-wide registration table.
+    private static let registration = Registration()
 
-    /// Registers the adapter factories before opening a TRTC session.
-    public static func registerTRTC(
+    /// Registers an adapter before creating its realtime media streams.
+    ///
+    /// - Parameters:
+    ///   - provider: The provider implemented by the adapter.
+    ///   - makeEngine: Creates an engine for an exclusive lease.
+    ///   - destroyEngine: Releases the engine at the end of the lease.
+    public static func register(
+        provider: RtcProvider,
         makeEngine: @escaping @Sendable () -> (any RtcPlatform)?,
         destroyEngine: @escaping @Sendable () -> Void
     ) {
-        replaceTRTC(Factory(make: { _ in makeEngine() }, destroy: destroyEngine))
+        let factory = Factory(
+            make: { _ in makeEngine() },
+            destroy: destroyEngine
+        )
+        replace(
+            factory,
+            for: provider
+        )
     }
 
     /// Replaces the factory for future engine leases without disturbing an active engine.
     @discardableResult
-    static func replaceTRTC(
-        _ factory: Factory?
+    static func replace(
+        _ factory: Factory?,
+        for provider: RtcProvider
     ) -> Factory? {
-        trtc.lock.withLock {
-            let previous = trtc.factory
-            trtc.factory = factory
+        registration.lock.withLock {
+            let previous = registration.factories[provider]
+            registration.factories[provider] = factory
             return previous
         }
     }
 
-    /// Returns the installed TRTC factory or throws if the adapter is unavailable.
-    static func requireTRTC() throws -> Factory {
-        guard let factory = trtc.lock.withLock({ trtc.factory }) else {
+    /// Returns the installed factory or throws if the requested adapter is unavailable.
+    static func requireAdapter(
+        for provider: RtcProvider
+    ) throws -> Factory {
+        guard let factory = registration.lock.withLock({ registration.factories[provider] }) else {
+            let message = switch provider {
+            case .trtc: "TRTC is unavailable. Install XmaxSDK-TRTC and call XmaxTRTC.register()"
+            case .vertc: "VeRTC is unavailable. Install XmaxSDK-VeRTC and call XmaxVeRTC.register()"
+            case .agora: "The Agora adapter is built in"
+            }
             throw XmaxError(
                 code: .rtcError,
-                message: "TRTC is unavailable. Install XmaxSDK-TRTC and call XmaxTRTC.register()"
+                message: message
             )
         }
         return factory

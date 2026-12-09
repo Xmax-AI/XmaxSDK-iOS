@@ -149,7 +149,7 @@ actor RtcEngineManager {
         }
         let factory = switch provider {
         case .agora: RtcAdapterRegistry.Factory(make: makeEngine, destroy: destroyEngine)
-        case .trtc: try RtcAdapterRegistry.requireTRTC()
+        case .trtc, .vertc: try RtcAdapterRegistry.requireAdapter(for: provider)
         }
         guard let engine = factory.make(normalizedAppID) else {
             throw XmaxError(

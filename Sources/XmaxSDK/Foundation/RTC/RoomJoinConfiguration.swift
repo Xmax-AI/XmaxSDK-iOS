@@ -29,6 +29,7 @@ public struct RoomJoinConfiguration: Equatable, Sendable {
         switch credentials {
         case .agora: .agora
         case .trtc: .trtc
+        case .vertc: .vertc
         }
     }
 
@@ -69,4 +70,7 @@ public enum RtcJoinCredentials: Equatable, Sendable {
 
     /// TRTC user signature, room permission key, and optional business identity.
     case trtc(userSig: String, privateMapKey: String, businessUserID: String?)
+
+    /// Volcengine RTC room token.
+    case vertc(token: String)
 }

@@ -40,6 +40,23 @@ final class RtcMessageQueueTests: XCTestCase {
         XCTAssertEqual(try RtcMessageCodec.encode(message), [Data(message.utf8)])
     }
 
+    func testVeRTCSendsOnePacketAtTheNativeMessageLimit() async throws {
+        let recorder = PacketRecorder()
+        let queue = RtcMessageQueue(
+            provider: .vertc,
+            send: recorder.append,
+            onFailure: { _ in XCTFail() }
+        )
+        defer { queue.close() }
+
+        let message = String(repeating: "🙂", count: 16_384)
+        try queue.enqueue(message, replacingPendingMessage: "trajectory")
+        try await queue.flush()
+
+        XCTAssertEqual(recorder.packets, [Data(message.utf8)])
+        XCTAssertThrowsError(try queue.enqueue(message + "a"))
+    }
+
     func testFragmentedUnicodeAndEscapesRoundTripWithinPacketLimit() throws {
         let message = String(repeating: "中文🙂\\\"\n/", count: 250)
         let packets = try RtcMessageCodec.encode(message)
