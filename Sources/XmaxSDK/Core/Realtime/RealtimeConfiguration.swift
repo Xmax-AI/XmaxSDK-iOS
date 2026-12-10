@@ -32,6 +32,7 @@ public struct RealtimeConfiguration: Equatable, Sendable {
     var redundantSignalingEnabled: Bool {
         requestedModelID == RealtimeModel.x2_1.rawValue
             || requestedModelID == RealtimeModel.x2_2_preview.rawValue
+            || requestedModelID == RealtimeModel.x2_2_preview_1209.rawValue
     }
 
     /// Creates a realtime configuration for a built-in model.

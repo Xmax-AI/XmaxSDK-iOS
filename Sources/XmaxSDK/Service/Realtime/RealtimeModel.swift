@@ -20,12 +20,16 @@ public enum RealtimeModel: String, CaseIterable, Sendable {
     /// The X2.2 Preview realtime generation model.
     case x2_2_preview = "x2.2-preview"
 
+    /// The X2.2 Preview 1209 realtime generation model.
+    case x2_2_preview_1209 = "x2.2-preview-1209"
+
     /// The model's display name.
     public var displayName: String {
         switch self {
         case .x2_1: "X2.1"
         case .x2_1_flash: "X2.1 Flash"
         case .x2_2_preview: "X2.2 Preview"
+        case .x2_2_preview_1209: "X2.2 Preview 1209"
         }
     }
 
@@ -46,7 +50,7 @@ public enum RealtimeModel: String, CaseIterable, Sendable {
     /// The maximum local media area, in pixels; also limits variable generation canvases.
     public var maximumInputPixels: Int {
         switch self {
-        case .x2_1, .x2_2_preview: 2_100_000
+        case .x2_1, .x2_2_preview, .x2_2_preview_1209: 2_100_000
         case .x2_1_flash: 960 * 960
         }
     }
@@ -64,7 +68,7 @@ public enum RealtimeModel: String, CaseIterable, Sendable {
     /// The default camera capture format.
     public var defaultCameraVideoFormat: RealtimeVideoFormat {
         switch self {
-        case .x2_1, .x2_2_preview: cameraFormat(width: 1080, height: 1920)
+        case .x2_1, .x2_2_preview, .x2_2_preview_1209: cameraFormat(width: 1080, height: 1920)
         case .x2_1_flash: cameraFormat(width: 704, height: 1280)
         }
     }
@@ -82,7 +86,7 @@ public enum RealtimeModel: String, CaseIterable, Sendable {
 
     private var cameraSizes: [(ratio: RealtimeCameraRatio, width: Int, height: Int)] {
         switch self {
-        case .x2_1, .x2_2_preview:
+        case .x2_1, .x2_2_preview, .x2_2_preview_1209:
             [
                 (.ratio16x9, 1920, 1080),
                 (.ratio9x16, 1080, 1920),

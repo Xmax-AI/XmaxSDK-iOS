@@ -109,6 +109,8 @@ final class RealtimeEventRelayServiceTests: XCTestCase {
             ("x2.1-flash", "instance", false),
             ("x2.2-preview", nil, false),
             ("x2.2-preview", "instance", true),
+            ("x2.2-preview-1209", nil, false),
+            ("x2.2-preview-1209", "instance", true),
             (" Future-Model ", "instance", false),
         ]
         for (modelID, instanceID, shouldRelay) in cases {
