@@ -13,18 +13,18 @@ PODS:
   - VolcEngineRTC/Core (3.60.108.600)
   - VolcEngineRTC/RealXBase (3.60.108.600)
   - VolcEngineRTC/RTCFFmpeg (3.60.108.600)
-  - XmaxSDK (1.1.3):
+  - XmaxSDK (2.2.0):
     - AgoraRtcEngine_iOS/RtcBasic (= 4.6.4)
     - QCloudCOSXML/Transfer (= 6.5.7)
-  - XmaxSDK-TRTC (1.1.3):
+  - XmaxSDK-TRTC (2.2.0):
     - TXLiteAVSDK_TRTC (= 13.6.21648)
-    - XmaxSDK (= 1.1.3)
-  - XmaxSDK-VeRTC (1.1.3):
+    - XmaxSDK (= 2.2.0)
+  - XmaxSDK-VeRTC (2.2.0):
     - VolcEngineRTC/Core (= 3.60.108.600)
     - VolcEngineRTC/RealXBase (= 3.60.108.600)
     - VolcEngineRTC/RTCFFmpeg (= 3.60.108.600)
-    - XmaxSDK (= 1.1.3)
-  - XmaxSDK/Tests (1.1.3):
+    - XmaxSDK (= 2.2.0)
+  - XmaxSDK/Tests (2.2.0):
     - AgoraRtcEngine_iOS/RtcBasic (= 4.6.4)
     - QCloudCOSXML/Transfer (= 6.5.7)
 
@@ -65,9 +65,9 @@ SPEC CHECKSUMS:
   SnapKit: d612e99e678a2d3b95bf60b0705ed0a35c03484a
   TXLiteAVSDK_TRTC: 2c9b12952f959b2304ef86bce9665013fc62633f
   VolcEngineRTC: 2ce041530bc004bb5412ecb9f6587c3c06f693f6
-  XmaxSDK: 98652db1c524eabc75a089f50dceda9fb4e82002
-  XmaxSDK-TRTC: 4f27e00520f1d4250ef545fcdb1c60303c24d70a
-  XmaxSDK-VeRTC: 6e09237b9a17eb951142b4a3a849f5c045faf236
+  XmaxSDK: a61eb67cc6f6199846e197395d48097513c7d0d9
+  XmaxSDK-TRTC: cf86669d9467a8c86f98a49d596c69bf0f58c7e6
+  XmaxSDK-VeRTC: 24238215fe60d7dd956f212769ad80cbd2eea6bb
 
 PODFILE CHECKSUM: 3993a1c59d2d0c41a400452348c870c5227380a0
 

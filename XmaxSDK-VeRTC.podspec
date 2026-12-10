@@ -1,6 +1,6 @@
 Pod::Spec.new do |spec|
   spec.name = 'XmaxSDK-VeRTC'
-  spec.version = '1.1.3'
+  spec.version = '2.2.0'
   spec.summary = 'Volcengine RTC transport for XmaxSDK on iOS.'
   spec.homepage = 'https://xmax.ai'
   spec.license = { type: 'MIT', file: 'LICENSE' }
