@@ -274,6 +274,21 @@ final class FeedModelRegistryCardView: FeedCardView, UITextFieldDelegate {
         activeIndicator: UIView
     )] = []
 
+    private lazy var rtcProviderButton: UIButton = {
+        var configuration = UIButton.Configuration.plain()
+        configuration.baseForegroundColor = FeedPalette.mint
+        configuration.image = UIImage(systemName: "chevron.down")
+        configuration.imagePlacement = .trailing
+        configuration.imagePadding = 8
+        let button = UIButton(configuration: configuration)
+        button.showsMenuAsPrimaryAction = true
+        button.accessibilityIdentifier = "feed.rtcProvider"
+        button.snp.makeConstraints { make in
+            make.height.greaterThanOrEqualTo(44)
+        }
+        return button
+    }()
+
     private lazy var apiKeyTextField: UITextField = {
         let textField = UITextField()
         textField.attributedPlaceholder = NSAttributedString(
@@ -414,7 +429,9 @@ final class FeedModelRegistryCardView: FeedCardView, UITextFieldDelegate {
         )
         updateModelSelection()
 
-        let stack = feedVerticalStack([header, apiContainer, divider, modelList])
+        updateRTCProviderMenu()
+        let rtcRow = feedHorizontalStack([rtcProviderButton, feedFlexibleSpacer()])
+        let stack = feedVerticalStack([header, apiContainer, divider, modelList, rtcRow])
         stack.setCustomSpacing(14, after: header)
         stack.setCustomSpacing(12, after: apiContainer)
         stack.setCustomSpacing(4, after: divider)
@@ -501,6 +518,36 @@ final class FeedModelRegistryCardView: FeedCardView, UITextFieldDelegate {
                 ? [.button, .selected]
                 : .button
             modelRow.row.accessibilityLabel = modelRow.model.rawValue
+        }
+    }
+
+    private func updateRTCProviderMenu() {
+        let selected = RealtimePreferences.selectedProvider
+        let providers: [RtcProvider?] = [nil, .agora, .vertc, .trtc]
+        rtcProviderButton.configuration?.title = XLLocalization.format(
+            "feed.rtcProvider",
+            Self.rtcProviderName(selected)
+        )
+        rtcProviderButton.menu = UIMenu(
+            options: .singleSelection,
+            children: providers.map { provider in
+                UIAction(
+                    title: Self.rtcProviderName(provider),
+                    state: provider == selected ? .on : .off
+                ) { [weak self] _ in
+                    RealtimePreferences.selectedProvider = provider
+                    self?.updateRTCProviderMenu()
+                }
+            }
+        )
+    }
+
+    private static func rtcProviderName(_ provider: RtcProvider?) -> String {
+        switch provider {
+        case nil: XLLocalization.text("feed.rtcProvider.auto")
+        case .agora: "Agora"
+        case .vertc: "VeRTC"
+        case .trtc: "TRTC"
         }
     }
 

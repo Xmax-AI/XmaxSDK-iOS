@@ -1,4 +1,6 @@
 import UIKit
+import XmaxSDK_TRTC
+import XmaxSDK_VeRTC
 
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -7,6 +9,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
+        XmaxTRTC.register()
+        XmaxVeRTC.register()
         return true
     }
 

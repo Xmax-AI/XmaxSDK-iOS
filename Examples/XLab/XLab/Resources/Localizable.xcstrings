@@ -730,6 +730,20 @@
         }
       }
     },
+    "feed.rtcProvider" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "RTC · %@" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "RTC · %@" } }
+      }
+    },
+    "feed.rtcProvider.auto" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Auto" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "自动" } }
+      }
+    },
     "feed.runtime" : {
       "extractionState" : "manual",
       "localizations" : {

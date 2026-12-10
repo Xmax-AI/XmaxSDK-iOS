@@ -802,8 +802,8 @@ final class RealtimeViewController: UIViewController, UIGestureRecognizerDelegat
         return client.createRealtimeManager(
             configuration: RealtimeConfiguration(
                 model: RealtimePreferences.selectedModel,
-                isFrameInterpolationEnabled:
-                    Self.initialFrameInterpolationEnabled
+                isFrameInterpolationEnabled: Self.initialFrameInterpolationEnabled,
+                provider: RealtimePreferences.selectedProvider
             )
         )
     }

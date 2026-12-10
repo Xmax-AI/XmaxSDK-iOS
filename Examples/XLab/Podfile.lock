@@ -7,9 +7,23 @@ PODS:
   - QCloudCOSXML/Transfer (6.5.7):
     - QCloudCore/WithoutMTA (= 6.5.7)
   - SnapKit (5.7.1)
+  - TXLiteAVSDK_TRTC (13.6.21648):
+    - TXLiteAVSDK_TRTC/TRTC (= 13.6.21648)
+  - TXLiteAVSDK_TRTC/TRTC (13.6.21648)
+  - VolcEngineRTC/Core (3.60.108.600)
+  - VolcEngineRTC/RealXBase (3.60.108.600)
+  - VolcEngineRTC/RTCFFmpeg (3.60.108.600)
   - XmaxSDK (1.1.3):
     - AgoraRtcEngine_iOS/RtcBasic (= 4.6.4)
     - QCloudCOSXML/Transfer (= 6.5.7)
+  - XmaxSDK-TRTC (1.1.3):
+    - TXLiteAVSDK_TRTC (= 13.6.21648)
+    - XmaxSDK (= 1.1.3)
+  - XmaxSDK-VeRTC (1.1.3):
+    - VolcEngineRTC/Core (= 3.60.108.600)
+    - VolcEngineRTC/RealXBase (= 3.60.108.600)
+    - VolcEngineRTC/RTCFFmpeg (= 3.60.108.600)
+    - XmaxSDK (= 1.1.3)
   - XmaxSDK/Tests (1.1.3):
     - AgoraRtcEngine_iOS/RtcBasic (= 4.6.4)
     - QCloudCOSXML/Transfer (= 6.5.7)
@@ -18,9 +32,13 @@ DEPENDENCIES:
   - Kingfisher (= 8.10.0)
   - SnapKit (= 5.7.1)
   - XmaxSDK (from `../..`)
+  - XmaxSDK-TRTC (from `../..`)
+  - XmaxSDK-VeRTC (from `../..`)
   - XmaxSDK/Tests (from `../..`)
 
 SPEC REPOS:
+  https://github.com/volcengine/volcengine-specs.git:
+    - VolcEngineRTC
   trunk:
     - AgoraInfra_iOS
     - AgoraRtcEngine_iOS
@@ -28,9 +46,14 @@ SPEC REPOS:
     - QCloudCore
     - QCloudCOSXML
     - SnapKit
+    - TXLiteAVSDK_TRTC
 
 EXTERNAL SOURCES:
   XmaxSDK:
+    :path: "../.."
+  XmaxSDK-TRTC:
+    :path: "../.."
+  XmaxSDK-VeRTC:
     :path: "../.."
 
 SPEC CHECKSUMS:
@@ -40,8 +63,12 @@ SPEC CHECKSUMS:
   QCloudCore: ff21b867b51f1d7e043c5013a3f876cd29bdca63
   QCloudCOSXML: 35ef870a55a58d193eeb62c37c8904630740480e
   SnapKit: d612e99e678a2d3b95bf60b0705ed0a35c03484a
+  TXLiteAVSDK_TRTC: 2c9b12952f959b2304ef86bce9665013fc62633f
+  VolcEngineRTC: 2ce041530bc004bb5412ecb9f6587c3c06f693f6
   XmaxSDK: 98652db1c524eabc75a089f50dceda9fb4e82002
+  XmaxSDK-TRTC: 4f27e00520f1d4250ef545fcdb1c60303c24d70a
+  XmaxSDK-VeRTC: 6e09237b9a17eb951142b4a3a849f5c045faf236
 
-PODFILE CHECKSUM: 93f049c18f35e1772c7ff09d1d75bbb3437eddae
+PODFILE CHECKSUM: 3993a1c59d2d0c41a400452348c870c5227380a0
 
 COCOAPODS: 1.17.0
