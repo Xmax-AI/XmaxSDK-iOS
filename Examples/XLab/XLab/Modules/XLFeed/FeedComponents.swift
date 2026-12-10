@@ -276,15 +276,26 @@ final class FeedModelRegistryCardView: FeedCardView, UITextFieldDelegate {
 
     private lazy var rtcProviderButton: UIButton = {
         var configuration = UIButton.Configuration.plain()
+        configuration.buttonSize = .mini
         configuration.baseForegroundColor = FeedPalette.mint
         configuration.image = UIImage(systemName: "chevron.down")
+        configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(
+            pointSize: 8,
+            weight: .semibold
+        )
         configuration.imagePlacement = .trailing
-        configuration.imagePadding = 8
+        configuration.imagePadding = 4
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8)
+        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var outgoing = incoming
+            outgoing.font = feedFont(ofSize: 11, weight: .medium)
+            return outgoing
+        }
         let button = UIButton(configuration: configuration)
         button.showsMenuAsPrimaryAction = true
         button.accessibilityIdentifier = "feed.rtcProvider"
         button.snp.makeConstraints { make in
-            make.height.greaterThanOrEqualTo(44)
+            make.height.greaterThanOrEqualTo(32)
         }
         return button
     }()
