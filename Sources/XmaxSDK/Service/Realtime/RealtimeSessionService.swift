@@ -519,7 +519,7 @@ private extension RealtimeSessionService {
         }
 
         let userID = nonEmpty(payload.userUID)
-        let connection = makeConnection(
+        let connection = try makeConnection(
             from: payload.modelExtra,
             requestedProvider: requestedProvider,
             sessionUserID: userID
@@ -546,11 +546,13 @@ private extension RealtimeSessionService {
     /// - Parameter modelExtra: The RTC object or JSON-string payload.
     ///
     /// - Returns: The valid credentials for this application, or `nil`.
+    ///
+    /// - Throws: A session error if the response does not match the requested provider.
     static func makeConnection(
         from modelExtra: ModelExtra?,
         requestedProvider: RtcProvider?,
         sessionUserID: String?
-    ) -> RealtimeSessionConnection? {
+    ) throws -> RealtimeSessionConnection? {
         let payload: ConnectionPayload
         switch modelExtra {
         case .object(let value):
@@ -569,13 +571,17 @@ private extension RealtimeSessionService {
             return nil
         }
 
-        guard let roomID = nonEmpty(payload.roomID), let appID = nonEmpty(payload.appID) else {
-            return nil
-        }
-
         let providerID = (payload.provider ?? (requestedProvider == nil ? payload.legacyProvider : nil))?
             .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if let requestedProvider, providerID != requestedProvider.rawValue {
+            let receivedProvider = nonEmpty(providerID) ?? "<missing>"
+            throw XmaxError(
+                code: .sessionError,
+                message: "RTC provider mismatch: requested \(requestedProvider.rawValue), received \(receivedProvider)"
+            )
+        }
+
+        guard let roomID = nonEmpty(payload.roomID), let appID = nonEmpty(payload.appID) else {
             return nil
         }
 

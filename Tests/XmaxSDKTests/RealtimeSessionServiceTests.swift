@@ -143,6 +143,22 @@ final class RealtimeSessionServiceTests: XCTestCase {
         XCTAssertEqual(fallback.connection?.userID, "session-user")
     }
 
+    func testProviderMismatchReportsBothProvidersAndClosesSession() async throws {
+        let payload = Data(#"{"sessionUid":"provider-mismatch","modelExtra":{"provider":" VeRTC "}}"#.utf8)
+        let api = RealtimeApiServiceStub(responses: [.success(payload), .success(Data("{}".utf8))])
+        let service = RealtimeSessionService(apiService: api, requestedProvider: .agora)
+
+        do {
+            _ = try await service.createSession(modelID: "x2.2")
+            XCTFail("Expected RTC provider mismatch")
+        } catch let error as XmaxError {
+            XCTAssertEqual(error.code, .sessionError)
+            XCTAssertEqual(error.message, "RTC provider mismatch: requested agora, received vertc")
+        }
+        XCTAssertEqual(api.requests.map(\.path), ["/session", "/session/provider-mismatch"])
+        XCTAssertEqual(api.requests.last?.method, .delete)
+    }
+
     func testInvalidAgoraAppIDClosesCreatedSessionAndPreservesOriginalError() async throws {
         let payload = Data(#"{"sessionUid":"invalid-app","userUid":"user","modelExtra":{"room_id":"room","room_token":"token","rtc_user_id":"account","rtc_bot_id":"bot","rtc_app_id":"other-app"}}"#.utf8)
         let api = RealtimeApiServiceStub(responses: [.success(payload), .success(Data("{}".utf8))])
