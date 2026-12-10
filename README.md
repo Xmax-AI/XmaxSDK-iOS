@@ -238,25 +238,10 @@ to add the required dependencies and configure your Xcode target.
 
 ## Quick Start
 
-### Configure permissions
-
-Add a camera usage description to your application's `Info.plist`:
-
-```xml
-<key>NSCameraUsageDescription</key>
-<string>This app uses the camera for real-time video input.</string>
-```
-
-Customize this message to match your application's user experience. Request camera
-access in your app before creating a camera stream. XmaxSDK throws an `XmaxError`
-if camera permission is unavailable.
-
-<br>
-
-### Generate and display video
-
-The following UIKit snippet creates a camera stream, starts real-time generation,
-and binds the output to a video view. Run this within a `@MainActor` async context.
+Use the front camera and a reference image to generate video in real time. Set
+`NSCameraUsageDescription` in your app's `Info.plist` and run the example from an
+async method in a UIKit view controller. Keep the realtime manager for the life
+of the screen.
 
 ```swift
 import AVFoundation
@@ -268,16 +253,16 @@ let client = XmaxClient(
 )
 
 let realtime = client.createRealtimeManager(
-    configuration: RealtimeConfiguration(model: .x2_1)
+    configuration: RealtimeConfiguration(model: .x2_2)
 )
 
 guard await AVCaptureDevice.requestAccess(for: .video) else { return }
 let localStream = try await realtime.createLocalCameraStream(camera: .position(.front))
 
-let videoView = XmaxRealtimeDualVideoView(
-    localTrack: localStream.videoTrack,
-    videoContentMode: .fill
-)
+let videoView = XmaxRealtimeDualVideoView(localTrack: localStream.videoTrack)
+videoView.frame = view.bounds
+videoView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+view.addSubview(videoView)
 
 let remoteStream = try await realtime.startGeneration(
     localStream: localStream,
@@ -290,102 +275,12 @@ let remoteStream = try await realtime.startGeneration(
 videoView.remoteTrack = remoteStream.videoTrack
 ```
 
-Add the video view to your view hierarchy. The view displays a local camera
-preview until the first generated frame arrives, with touch interaction enabled
-by default.
-
-Set `remoteVideoFadeInDuration` to customize the remote video's fade-in duration
-in seconds. The default is `0.3`; use `0` to show it without animation.
-
-<br>
-
-### Using SwiftUI
-
-Use `XmaxRealtimeDualVideo` as your primary SwiftUI view. Store the local and remote
-tracks in observable state, updating them dynamically as streams become available:
-
-```swift
-XmaxRealtimeDualVideo(
-    localTrack: localTrack,
-    remoteTrack: remoteTrack,
-    videoContentMode: .fill
-)
-```
-
-See the [SwiftUI guide](./Materials/usage.md#swiftui) for state binding and the
-[example project](#example-project) for a complete implementation.
-
-<br>
-
-### Listen for events
-
-After creating `realtime`, register the listeners you need before creating the
-input stream or starting generation.
-
-| Listener | Purpose |
-| --- | --- |
-| `setStateListener` | Observe pipeline states and termination reasons during real-time generation. |
-| `setRemoteMediaFrameListener` | Receive generated audio and video frames for recording or custom processing. |
-| `setNetworkQualityListener` | Monitor uplink and downlink network quality. |
-| `setPerformanceAlarmListener` | Detect device performance limitations or recovery, with a suggested video format when available. |
-
-For example, monitor state changes and errors:
-
-```swift
-await realtime.setStateListener { state in
-    print("State: \(state.connectionState.rawValue)")
-    if case .failure(let error) = state.reason {
-        print("Error: \(error.code.rawValue) \(error.message)")
-    }
-}
-```
-
-Handle errors thrown by async calls with `do/catch`. Failures that end the realtime
-workflow are also available through `state.reason` after cleanup completes.
-
-For camera input, bind the returned video track to a preview view. The SDK enters
-`ready` after it has received a valid frame and the preview view is bound; observe
-this through `setStateListener`.
-
-<br>
-
-### Resource Cleanup
-
-- **`disconnect()` — Stop Remote Generation**
-
-  Stops remote generation and cancels billing while keeping the local camera stream
-  and preview active. Use this when ending the online session but staying on the
-  current screen. You can start a new session later using the same local stream:
-
-  ```swift
-  await realtime.disconnect()
-  ```
-
-- **`close()` — Full Teardown & Release**
-
-  Ends the remote session, stops local media capture, and releases all engine
-  resources. Use this when leaving or dismissing the generation screen:
-
-  ```swift
-  await realtime.close()
-  ```
-
-> **Note:** These methods are alternatives, not sequential steps. When exiting a
-> screen, call `close()` directly—there is no need to call `disconnect()` first.
-
-<br>
-
-> [!TIP]
-> For complete usage examples, including image and video inputs, reference images,
-> and touch interaction, see the [usage guide](./Materials/usage.md).
-
 <br>
 
 ## Example Project
 
-A complete example application featuring both UIKit and SwiftUI implementations
-is available in [`Examples/XLab`](https://github.com/Xmax-AI/XmaxSDK-iOS/tree/main/Examples/XLab).
-It demonstrates real-time generation using live camera feeds, static images, and
+[`Examples/XLab`](https://github.com/Xmax-AI/XmaxSDK-iOS/tree/main/Examples/XLab)
+demonstrates real-time generation using live camera feeds, static images, and
 local video files.
 
 <p align="center"><img src="./Materials/images/xlab/home.jpg" alt="X-Lab home" width="20%" /><img src="./Materials/images/xlab/features.jpg" alt="X-Lab SDK features" width="20%" /><img src="./Materials/images/xlab/storage.jpg" alt="X-Lab storage service" width="20%" /><img src="./Materials/images/xlab/realtime-generation.jpg" alt="X-Lab realtime generation" width="20%" /><img src="./Materials/images/xlab/trajectory-generation.jpg" alt="X-Lab trajectory generation" width="20%" /></p>
