@@ -28,10 +28,9 @@ public struct RealtimeConfiguration: Equatable, Sendable {
     /// The requested RTC provider, or `nil` for the default Agora connection.
     public let provider: RtcProvider?
 
-    /// Whether the requested model supports RTC retries and HTTP signaling relay.
+    /// Whether the requested model uses RTC retries and HTTP signaling relay.
     var redundantSignalingEnabled: Bool {
-        requestedModelID == RealtimeModel.x2_1.rawValue
-            || requestedModelID == RealtimeModel.x2_2.rawValue
+        requestedModelID == model.rawValue
     }
 
     /// Creates a realtime configuration for a built-in model.

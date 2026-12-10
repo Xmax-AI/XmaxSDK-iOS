@@ -106,9 +106,10 @@ final class RealtimeEventRelayServiceTests: XCTestCase {
         let cases: [(modelID: String, instanceID: String?, shouldRelay: Bool)] = [
             ("x2.1", nil, false),
             ("x2.1", "instance", true),
-            ("x2.1-flash", "instance", false),
+            ("x2.1-flash", "instance", true),
             ("x2.2", nil, false),
             ("x2.2", "instance", true),
+            ("x2.2-flash", "instance", true),
             (" Future-Model ", "instance", false),
         ]
         for (modelID, instanceID, shouldRelay) in cases {
@@ -202,7 +203,8 @@ final class RealtimeEventRelayServiceTests: XCTestCase {
             let start = try XCTUnwrap(messages(rtc).first { $0.contains("\"start\"") })
             let event = try JSONSerialization.jsonObject(with: Data(start.utf8)) as? [String: Any]
             let params = try XCTUnwrap(event?["params"] as? [String: Any])
-            let expectedSize = modelID == "x2.1-flash" ? [1280, 704] : [1920, 1080]
+            let isFlash = modelID == "x2.1-flash" || modelID == "x2.2-flash"
+            let expectedSize = isFlash ? [1280, 704] : [1920, 1080]
             XCTAssertEqual(params["size"] as? [Int], expectedSize)
         }
     }

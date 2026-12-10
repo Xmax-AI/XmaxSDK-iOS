@@ -65,7 +65,7 @@ final class RealtimeSessionServiceTests: XCTestCase {
     func testCreateSessionUsesPublicModelIdentifiers() async throws {
         XCTAssertEqual(
             RealtimeModel.allCases.map(\.rawValue),
-            ["x2.1", "x2.1-flash", "x2.2"]
+            ["x2.1", "x2.1-flash", "x2.2", "x2.2-flash"]
         )
         for modelID in RealtimeModel.allCases.map(\.rawValue) {
             let payload = try JSONSerialization.data(withJSONObject: [

@@ -12,13 +12,21 @@
 public enum RealtimeModel: String, CaseIterable, Sendable {
 
     /// The X2.1 realtime generation model.
+    @available(*, deprecated, renamed: "x2_2", message: "X2.1 will be phased out.")
     case x2_1 = "x2.1"
 
     /// The X2.1 Flash realtime generation model.
+    @available(*, deprecated, renamed: "x2_2_flash", message: "X2.1 Flash will be phased out.")
     case x2_1_flash = "x2.1-flash"
 
     /// The X2.2 realtime generation model.
     case x2_2 = "x2.2"
+
+    /// The X2.2 Flash realtime generation model.
+    case x2_2_flash = "x2.2-flash"
+
+    /// The built-in models available for session creation.
+    public static let allCases: [Self] = [.x2_1, .x2_1_flash, .x2_2, .x2_2_flash]
 
     /// The model's display name.
     public var displayName: String {
@@ -26,6 +34,7 @@ public enum RealtimeModel: String, CaseIterable, Sendable {
         case .x2_1: "X2.1"
         case .x2_1_flash: "X2.1 Flash"
         case .x2_2: "X2.2"
+        case .x2_2_flash: "X2.2 Flash"
         }
     }
 
@@ -47,7 +56,7 @@ public enum RealtimeModel: String, CaseIterable, Sendable {
     public var maximumInputPixels: Int {
         switch self {
         case .x2_1, .x2_2: 2_100_000
-        case .x2_1_flash: 960 * 960
+        case .x2_1_flash, .x2_2_flash: 960 * 960
         }
     }
 
@@ -65,7 +74,7 @@ public enum RealtimeModel: String, CaseIterable, Sendable {
     public var defaultCameraVideoFormat: RealtimeVideoFormat {
         switch self {
         case .x2_1, .x2_2: cameraFormat(width: 1080, height: 1920)
-        case .x2_1_flash: cameraFormat(width: 704, height: 1280)
+        case .x2_1_flash, .x2_2_flash: cameraFormat(width: 704, height: 1280)
         }
     }
 
@@ -90,7 +99,7 @@ public enum RealtimeModel: String, CaseIterable, Sendable {
                 (.ratio3x4, 1152, 1536),
                 (.ratio4x3, 1536, 1152)
             ]
-        case .x2_1_flash:
+        case .x2_1_flash, .x2_2_flash:
             [
                 (.ratio9x16, 704, 1280),
                 (.ratio16x9, 1280, 704),
