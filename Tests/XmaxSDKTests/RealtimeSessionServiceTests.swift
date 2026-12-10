@@ -37,7 +37,7 @@ final class RealtimeSessionServiceTests: XCTestCase {
         let api = RealtimeApiServiceStub(responses: [.success(payload)])
         let service = RealtimeSessionService(apiService: api, requestedProvider: .trtc)
         do {
-            _ = try await service.createSession(modelID: "x2.2-preview")
+            _ = try await service.createSession(modelID: "x2.2")
             XCTFail("Expected missing adapter error")
         } catch {
             XCTAssertEqual((error as? XmaxError)?.code, .rtcError)
@@ -45,11 +45,11 @@ final class RealtimeSessionServiceTests: XCTestCase {
         XCTAssertTrue(api.requests.isEmpty)
 
         RtcAdapterRegistry.register(provider: .trtc, makeEngine: { nil }, destroyEngine: {})
-        let session = try await service.createSession(modelID: "x2.2-preview")
+        let session = try await service.createSession(modelID: "x2.2")
         let body = try XCTUnwrap(api.requests.first?.body)
         XCTAssertEqual(
             try JSONSerialization.jsonObject(with: body) as? [String: String],
-            ["model": "x2.2-preview", "provider": "trtc"]
+            ["model": "x2.2", "provider": "trtc"]
         )
         let connection = try XCTUnwrap(session.connection)
         XCTAssertEqual(connection.room.appID, "1400000000")
@@ -65,7 +65,7 @@ final class RealtimeSessionServiceTests: XCTestCase {
     func testCreateSessionUsesPublicModelIdentifiers() async throws {
         XCTAssertEqual(
             RealtimeModel.allCases.map(\.rawValue),
-            ["x2.1", "x2.1-flash", "x2.2-preview", "x2.2-preview-1209"]
+            ["x2.1", "x2.1-flash", "x2.2"]
         )
         for modelID in RealtimeModel.allCases.map(\.rawValue) {
             let payload = try JSONSerialization.data(withJSONObject: [
@@ -118,7 +118,7 @@ final class RealtimeSessionServiceTests: XCTestCase {
         ])
         let service = RealtimeSessionService(apiService: api, requestedProvider: .vertc)
         do {
-            _ = try await service.createSession(modelID: "x2.2-preview")
+            _ = try await service.createSession(modelID: "x2.2")
             XCTFail("Expected missing adapter error")
         } catch {
             XCTAssertEqual((error as? XmaxError)?.code, .rtcError)
@@ -126,11 +126,11 @@ final class RealtimeSessionServiceTests: XCTestCase {
         XCTAssertTrue(api.requests.isEmpty)
 
         RtcAdapterRegistry.register(provider: .vertc, makeEngine: { nil }, destroyEngine: {})
-        let session = try await service.createSession(modelID: "x2.2-preview")
+        let session = try await service.createSession(modelID: "x2.2")
         let body = try XCTUnwrap(api.requests.first?.body)
         XCTAssertEqual(
             try JSONSerialization.jsonObject(with: body) as? [String: String],
-            ["model": "x2.2-preview", "provider": "vertc"]
+            ["model": "x2.2", "provider": "vertc"]
         )
         let connection = try XCTUnwrap(session.connection)
         XCTAssertEqual(connection.room.appID, "vertc-app")
@@ -139,7 +139,7 @@ final class RealtimeSessionServiceTests: XCTestCase {
         XCTAssertEqual(connection.botName, "result-user")
         XCTAssertEqual(connection.room.credentials, .vertc(token: "token"))
 
-        let fallback = try await service.createSession(modelID: "x2.2-preview")
+        let fallback = try await service.createSession(modelID: "x2.2")
         XCTAssertEqual(fallback.connection?.userID, "session-user")
     }
 

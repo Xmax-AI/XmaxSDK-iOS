@@ -14,16 +14,17 @@ import XCTest
 
 final class RealtimeModelTests: XCTestCase {
     func testAvailableModels() {
-        XCTAssertEqual(RealtimeModel.allCases, [.x2_1, .x2_1_flash, .x2_2_preview, .x2_2_preview_1209])
+        XCTAssertEqual(RealtimeModel.allCases, [.x2_1, .x2_1_flash, .x2_2])
         XCTAssertNil(RealtimeModel(rawValue: "x2.0"))
         XCTAssertNil(RealtimeModel(rawValue: "x2.1.1-preview-cn"))
         XCTAssertNil(RealtimeModel(rawValue: "x2.1.1-preview-us"))
+        XCTAssertNil(RealtimeModel(rawValue: "x2.2-preview"))
+        XCTAssertNil(RealtimeModel(rawValue: "x2.2-preview-1209"))
     }
 
-    func testX21AndX22PreviewModelCameraFormats() throws {
+    func testX21AndX22ModelCameraFormats() throws {
         XCTAssertEqual(RealtimeModel.x2_1.displayName, "X2.1")
-        XCTAssertEqual(RealtimeModel.x2_2_preview.displayName, "X2.2 Preview")
-        XCTAssertEqual(RealtimeModel.x2_2_preview_1209.displayName, "X2.2 Preview 1209")
+        XCTAssertEqual(RealtimeModel.x2_2.displayName, "X2.2")
         let expected = [
             RealtimeVideoFormat(width: 1920, height: 1080, fps: 30),
             RealtimeVideoFormat(width: 1080, height: 1920, fps: 30),
@@ -31,7 +32,7 @@ final class RealtimeModelTests: XCTestCase {
             RealtimeVideoFormat(width: 1152, height: 1536, fps: 30),
             RealtimeVideoFormat(width: 1536, height: 1152, fps: 30)
         ]
-        for model in [RealtimeModel.x2_1, .x2_2_preview, .x2_2_preview_1209] {
+        for model in [RealtimeModel.x2_1, .x2_2] {
             XCTAssertEqual(model.defaultFrameRate, 30)
             XCTAssertEqual(model.minimumInputPixels, 200_000)
             XCTAssertEqual(model.maximumInputPixels, 2_100_000)

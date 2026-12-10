@@ -38,7 +38,13 @@ enum RealtimePreferences {
             let models = availableModels
             guard let rawValue = UserDefaults.standard.string(
                 forKey: modelStorageKey
-            ), let model = RealtimeModel(rawValue: rawValue), models.contains(model) else {
+            ) else {
+                return models[0]
+            }
+            if rawValue == "x2.2-preview" || rawValue == "x2.2-preview-1209" {
+                return .x2_2
+            }
+            guard let model = RealtimeModel(rawValue: rawValue), models.contains(model) else {
                 return models[0]
             }
             return model
