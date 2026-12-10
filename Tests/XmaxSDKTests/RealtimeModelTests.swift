@@ -44,8 +44,8 @@ final class RealtimeModelTests: XCTestCase {
     }
 
     func testFlashModelCameraFormats() throws {
-        XCTAssertEqual(RealtimeModel.x2_1_flash.displayName, "X2.1 Flash")
-        XCTAssertEqual(RealtimeModel.x2_2_flash.displayName, "X2.2 Flash")
+        XCTAssertEqual(RealtimeModel.x2_1_flash.displayName, "X2.1-Flash")
+        XCTAssertEqual(RealtimeModel.x2_2_flash.displayName, "X2.2-Flash")
         let expectedFormats = [
             RealtimeVideoFormat(width: 704, height: 1280, fps: 30),
             RealtimeVideoFormat(width: 1280, height: 704, fps: 30),

@@ -32,9 +32,9 @@ public enum RealtimeModel: String, CaseIterable, Sendable {
     public var displayName: String {
         switch self {
         case .x2_1: "X2.1"
-        case .x2_1_flash: "X2.1 Flash"
+        case .x2_1_flash: "X2.1-Flash"
         case .x2_2: "X2.2"
-        case .x2_2_flash: "X2.2 Flash"
+        case .x2_2_flash: "X2.2-Flash"
         }
     }
 
