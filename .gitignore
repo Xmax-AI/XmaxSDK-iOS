@@ -3,6 +3,7 @@
 .build/
 .swiftpm/
 /Docs/
+/AGENTS.md
 build/
 DerivedData/
 Pods/
