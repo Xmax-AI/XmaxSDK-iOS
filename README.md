@@ -238,10 +238,7 @@ to add the required dependencies and configure your Xcode target.
 
 ## Quick Start
 
-Use the front camera and a reference image to generate video in real time. Set
-`NSCameraUsageDescription` in your app's `Info.plist` and obtain camera permission
-first. Run the example from an async method in a UIKit view controller and keep
-the realtime manager for the life of the screen.
+Use your front camera to turn yourself into a character from a reference image in real time.
 
 ```swift
 import UIKit
